@@ -1,0 +1,28 @@
+# Gradle / Android Studio
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+
+# 构建产物（不提交到仓库）
+*.apk
+*.aab
+*.ap_*
+*.dex
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+*.zip
+app/release/
+app/debug/
+
+# 系统与日志
+.DS_Store
+Thumbs.db
+*.log
+captures/
+.externalNativeBuild/
+.cxx/
