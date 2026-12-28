@@ -117,13 +117,6 @@ StreamTie/
 
 👉 **[Releases · StreamTie v1.6.0](https://github.com/Huxor7/StreamTie/releases/latest)**
 
-Release 仅保留最新 **v1.6.0** 版本，包含：
-
-| 文件 | 说明 |
-| --- | --- |
-| `StreamTie-1.6.0.apk` | 可直接安装的 Debug 版 APK（Android 8.0+） |
-| `StreamTie-1.6.0-source.zip` | 完整工程源码包（不含构建产物） |
-
 安装步骤：
 
 1. 下载并安装 APK（首次安装需允许「安装未知来源应用」）；
@@ -185,16 +178,6 @@ Release 仅保留最新 **v1.6.0** 版本，包含：
 | AndroidX Media3 | 1.11.2 | Apache-2.0 | HLS 预览、解复用、MP4 封装与音视频合并 |
 
 测试依赖：JUnit 4（EPL-1.0）、Robolectric（MIT），不打包进 APK。
-
-### 设计参考与代码移植说明
-
-| 项目 | 许可证 | 说明 |
-| --- | --- | --- |
-| [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache-2.0 | `Lens.kt` 中的圆角矩形 SDF 折射与色散着色器按其 Apache-2.0 许可移植（保留源码头注释） |
-| [FluxTie](https://github.com/makise2060/FluxTie) | GPL-3.0 | **仅作设计语言、主题架构、悬浮 Dock 与项目结构参考，未复制其源代码**；本项目不包含 GPL 代码 |
-| [fluxdo](https://github.com/Lingyan000/fluxdo) | 详见上游 | 仅 UI 视觉风格参考，未复制代码 |
-
-> 若您认为本项目中有任何内容侵犯了您的权利，请通过 Issues 联系作者，我们会及时核实并处理。
 
 ---
 
