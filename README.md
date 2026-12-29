@@ -40,11 +40,12 @@
   - 「打开方式」唤起系统分享面板，可选择系统文件管理、MT 管理器或第三方播放器
   - 删除任务二次确认（仅删除记录 / 同时删除文件）
 - **预览与合并**
-  - 应用内 HLS 预览播放器：绝对定位进度条、音量 / 亮度调节、全屏手势快进快退
+  - 应用内 HLS 预览播放器：绝对定位进度条、音量 / 亮度调节、全屏手势快进快退（最多 ±75 秒）
+  - 预估文件大小与实时网速显示；支持「边下边播」后台缓存 MP4，完成后一键切换本地播放
   - 本地音视频合并为 MP4，非 AAC 音频自动转码；输出文件名默认灰色提示 `merged`
 - **界面与隐私**
   - 原生 Material 3、Material You（HCT）动态配色、9 种配色风格、14 套种子色、浅色 / 深色 / AMOLED
-  - 锁定 30dp 半圆角、悬浮底部导航、底部单选弹窗、EaseOutCubic 四档真实倍速动效
+  - 锁定 30dp 半圆角、悬浮底部导航（背景透明度 0–100%、图标分离与水波纹、按住滑动切页）、底部单选弹窗、EaseOutCubic 四档真实倍速动效
   - 无账号、无广告、无统计 SDK，下载与封装全部在设备本地完成
 
 ---
@@ -55,13 +56,16 @@
 
 | 技术 | 应用 |
 | --- | --- |
-| Jetpack Compose **Material 3** | 全应用原生 M3 组件、`SettingItemRow` 列表行、`BottomSelectDialog` 单选弹窗、悬浮底部导航 |
+| Jetpack Compose **Material 3** | 全应用原生 M3 组件、`SettingItemRow` 列表行、`BottomSelectDialog` 单选弹窗、可自定义悬浮底部导航（背景透明度、图标分离、点击水波纹） |
 | Material You / MaterialKolor (HCT) | 系统壁纸动态取色、种子色调色板与浅色 / 深色 / AMOLED 主题 |
 | `MotionTokens` 动效体系 | 统一 EaseOutCubic 缓动与四档真实倍速（0.75× / 1× / 1.5× / 2×），遵循系统动画缩放 |
 | Coroutines + `Mutex` 任务队列 | 1–5 个同时下载数排队调度、`QUEUED` 阶段与实时状态流 |
 | DataStore Preferences | 设置、解析历史与任务记录持久化；旧版数据自动迁移 |
 | `ACTION_SEND` + `createChooser` | 适配高版本 Android 文件夹访问限制，唤起系统「打开方式」 |
 | AndroidX Media3 | HLS 预览播放、TS / fMP4 解复用、MP4 / M4A 封装与本地音视频合并 |
+| Media3 `AnalyticsListener.onBandwidthEstimate` | 预览播放器实时网速采样与平滑显示；边下边播时优先展示后台缓存速度 |
+| `PreviewSizeEstimator` | 三级文件大小预估：解析 `EXT-X-BYTERANGE`、Range 探测首分片 × 分片数、码率 × 时长兜底 |
+| Compose `pointerInput` 手势与扩散动画 | 底栏按住左右滑动实时切页（跨阈值切换 + 缩短转场）、图标分离模式下柔和短促的水波纹扩散 |
 
 ### 主要开源依赖
 
