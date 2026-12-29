@@ -5,7 +5,10 @@ package com.makise.flowexhls
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -47,6 +50,8 @@ import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
@@ -55,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,11 +82,17 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.makise.flowexhls.core.AppSettings
 import com.makise.flowexhls.data.DownloadEngine
+import com.makise.flowexhls.data.DownloadRepository
+import com.makise.flowexhls.data.DownloadRequest
+import com.makise.flowexhls.data.PreviewSizeEstimator
+import com.makise.flowexhls.data.Progress
+import com.makise.flowexhls.ui.components.AnimatedProgressBar
 import com.makise.flowexhls.ui.components.BentoCard
 import com.makise.flowexhls.ui.components.AbsoluteSlider
 import com.makise.flowexhls.ui.theme.LocalFlowexColors
@@ -88,8 +100,11 @@ import com.makise.flowexhls.ui.theme.LocalUiDesign
 import com.makise.flowexhls.ui.theme.FlowexHLSTheme
 import com.makise.flowexhls.ui.theme.cardShape
 import com.makise.flowexhls.ui.theme.iconShape
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.net.URI
+import java.io.File
 import java.util.Locale
 
 /**
@@ -137,6 +152,8 @@ class PreviewActivity : ComponentActivity() {
                     title = title,
                     isLocal = isLocal,
                     initialBrightness = initialBrightness,
+                    settings = settings,
+                    repository = app.repository,
                     onApplyBrightness = ::applyBrightness,
                     onFullscreenChange = ::applyFullscreen,
                     onClose = { finish() },
@@ -199,6 +216,8 @@ private fun PreviewScreen(
     title: String,
     isLocal: Boolean,
     initialBrightness: Float,
+    settings: AppSettings,
+    repository: DownloadRepository,
     onApplyBrightness: (Float) -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
     onClose: () -> Unit,
@@ -219,6 +238,13 @@ private fun PreviewScreen(
     var dragPreviewMs by remember { mutableStateOf<Long?>(null) }
     var dragBaseMs by remember { mutableLongStateOf(0L) }
     var dragTotal by remember { mutableFloatStateOf(0f) }
+    var estimatedBytes by remember { mutableLongStateOf(0L) }
+    var liveSpeedBps by remember { mutableLongStateOf(0L) }
+    var cacheTaskId by remember { mutableStateOf<String?>(null) }
+    var switchedToLocal by remember { mutableStateOf(false) }
+    val tasks by repository.tasks.collectAsState()
+    val cacheTask = cacheTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
+    val displaySpeedBps = cacheTask?.progress?.speedBps?.takeIf { it > 0 } ?: liveSpeedBps
 
     val player = remember(url) {
         createPlayer(context, url) { message -> error = message }
@@ -236,9 +262,27 @@ private fun PreviewScreen(
                 error = "播放失败：${e.errorCodeName}，可能是地址失效、需要登录或网络受限"
             }
         }
+        val analytics = object : AnalyticsListener {
+            override fun onBandwidthEstimate(
+                eventTime: AnalyticsListener.EventTime,
+                totalItemsLoaded: Int,
+                timeSinceLoadMs: Long,
+                networkBandwidthBitPerSec: Long,
+            ) {
+                val sample = networkBandwidthBitPerSec / 8L
+                if (sample > 0L) {
+                    Handler(Looper.getMainLooper()).post {
+                        liveSpeedBps = if (liveSpeedBps <= 0L) sample
+                        else (liveSpeedBps * 0.5f + sample * 0.5f).toLong()
+                    }
+                }
+            }
+        }
         player.addListener(listener)
+        player.addAnalyticsListener(analytics)
         onDispose {
             player.removeListener(listener)
+            player.removeAnalyticsListener(analytics)
             runCatching { player.release() }
         }
     }
@@ -252,6 +296,13 @@ private fun PreviewScreen(
             delay(250)
         }
     }
+
+    LaunchedEffect(url) {
+        estimatedBytes = withContext(Dispatchers.IO) {
+            PreviewSizeEstimator.estimate(url) ?: 0L
+        }
+    }
+
 
     val videoContent: @Composable () -> Unit = {
         AndroidView(
@@ -281,7 +332,7 @@ private fun PreviewScreen(
             contentAlignment = Alignment.Center,
         ) {
             videoContent()
-            // 全屏手势层：左右滑动按屏幕宽度比例最多调整 ±30 秒
+            // 全屏手势层：左右滑动按屏幕宽度比例最多调整 ±75 秒
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -297,7 +348,7 @@ private fun PreviewScreen(
                                 change.consume()
                                 dragTotal += dragAmount
                                 val width = size.width.coerceAtLeast(1)
-                                val maxMs = 30_000L
+                                val maxMs = 75_000L
                                 val shift = ((dragTotal / width) * maxMs)
                                     .toLong()
                                     .coerceIn(-maxMs, maxMs)
@@ -409,11 +460,17 @@ private fun PreviewScreen(
                 IconButton(
                     onClick = { fullscreen = true },
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .size(48.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape),
                 ) {
-                    Icon(Icons.Rounded.Fullscreen, contentDescription = "全屏", tint = Color.White)
+                    Icon(
+                        Icons.Rounded.Fullscreen,
+                        contentDescription = "全屏",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
 
@@ -450,7 +507,7 @@ private fun PreviewScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                if (duration > 0) "拖动滑块可调整播放进度，全屏后可左右滑动快进快退" else "正在加载视频信息…",
+                                if (duration > 0) "拖动滑块可调整播放进度，全屏后左右滑动最多 ±75 秒" else "正在加载视频信息…",
                                 fontSize = 11.sp,
                                 color = colors.onCardSecondary,
                             )
@@ -471,6 +528,52 @@ private fun PreviewScreen(
                             seeking = false
                         },
                     )
+                }
+
+                BentoCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("预估文件大小", fontSize = 12.sp, color = colors.onCardSecondary)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            when {
+                                estimatedBytes > 0L -> formatFileSize(estimatedBytes)
+                                isLocal -> "本地文件"
+                                else -> "估算中…"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.Speed,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("实时网速", fontSize = 12.sp, color = colors.onCardSecondary)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            when {
+                                displaySpeedBps > 0L -> "${formatFileSize(displaySpeedBps)}/s"
+                                playing -> "测速中…"
+                                else -> "已暂停"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
 
                 BentoCard {
@@ -527,6 +630,102 @@ private fun PreviewScreen(
                 }
 
                 if (!isLocal) {
+                    if (cacheTask == null) {
+                        OutlinedButton(
+                            onClick = {
+                                val cfg = settings
+                                cacheTaskId = repository.start(
+                                    DownloadRequest(
+                                        url = url,
+                                        title = title,
+                                        autoMerge = cfg.autoMerge,
+                                        concurrency = cfg.concurrency,
+                                        outputDir = repository.resolveOutputDir(cfg.usePublicDir),
+                                        cleanupSegments = cfg.cleanupSegments,
+                                        tempDir = File(repository.cacheWorkDir(), "download_work"),
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = design.cardShape(),
+                        ) {
+                            Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("边下边播（后台缓存 MP4）")
+                        }
+                    } else {
+                        val cp = cacheTask.progress
+                        val cacheActive = cp.stage in listOf(
+                            Progress.Stage.QUEUED,
+                            Progress.Stage.PARSING,
+                            Progress.Stage.DOWNLOADING,
+                            Progress.Stage.MERGING,
+                        )
+                        BentoCard {
+                            Text(
+                                "边下边播 · ${cacheStageText(cp)}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (cp.stage == Progress.Stage.DOWNLOADING || cp.stage == Progress.Stage.MERGING) {
+                                Spacer(Modifier.height(8.dp))
+                                AnimatedProgressBar(
+                                    progress = if (cp.stage == Progress.Stage.MERGING) null else cp.ratio,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (cp.stage == Progress.Stage.DONE && cacheTask.output?.exists() == true) {
+                                val out = cacheTask.output
+                                Text(
+                                    "已缓存为 ${out.name}（${formatFileSize(out.length())}）",
+                                    fontSize = 11.sp,
+                                    color = colors.onCardSecondary,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Button(
+                                    onClick = {
+                                        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(out)))
+                                        player.prepare()
+                                        player.playWhenReady = true
+                                        switchedToLocal = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                    shape = design.cardShape(),
+                                ) {
+                                    Text(if (switchedToLocal) "正在播放本地缓存" else "切换播放本地缓存")
+                                }
+                            } else if (cacheActive) {
+                                Text(
+                                    "网络播放不受影响，缓存完成后可直接切换为本地 MP4",
+                                    fontSize = 11.sp,
+                                    color = colors.onCardSecondary,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        repository.cancel(cacheTask.id)
+                                        cacheTaskId = null
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = design.cardShape(),
+                                ) { Text("取消后台缓存") }
+                            } else {
+                                Text(
+                                    "缓存${cp.message.ifBlank { "未完成" }}，可重新发起",
+                                    fontSize = 11.sp,
+                                    color = colors.onCardSecondary,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = { cacheTaskId = null },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = design.cardShape(),
+                                ) { Text("关闭提示") }
+                            }
+                        }
+                    }
                     Button(
                         onClick = { onDownload(url) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -548,6 +747,28 @@ private fun PreviewScreen(
             }
         }
     }
+}
+
+private fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB")
+    var value = bytes.toDouble()
+    var index = 0
+    while (value >= 1024.0 && index < units.lastIndex) {
+        value /= 1024.0
+        index++
+    }
+    return String.format(Locale.US, "%.1f %s", value, units[index])
+}
+
+private fun cacheStageText(p: Progress): String = when (p.stage) {
+    Progress.Stage.QUEUED -> "排队中"
+    Progress.Stage.PARSING -> "解析播放列表"
+    Progress.Stage.DOWNLOADING -> "下载中 ${(p.ratio * 100).toInt()}%"
+    Progress.Stage.MERGING -> "正在封装 MP4"
+    Progress.Stage.DONE -> "缓存完成"
+    Progress.Stage.FAILED -> "缓存失败"
+    Progress.Stage.CANCELLED -> "已取消"
 }
 
 private fun formatTime(ms: Long): String {

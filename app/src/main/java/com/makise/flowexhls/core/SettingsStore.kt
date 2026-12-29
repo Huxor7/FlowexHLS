@@ -48,6 +48,8 @@ class SettingsStore(private val context: Context) {
                     .getOrDefault(FontChoice.SYSTEM),
                 refreshRate = p[REFRESH_RATE] ?: 0,
                 animationSpeed = p[ANIMATION_SPEED] ?: 1f,
+                dockBackgroundAlpha = (p[DOCK_BG_ALPHA] ?: 1f).coerceIn(0f, 1f),
+                dockSplitIcons = p[DOCK_SPLIT_ICONS] ?: false,
             ),
         )
     }
@@ -66,12 +68,17 @@ class SettingsStore(private val context: Context) {
     suspend fun setFontChoice(choice: FontChoice) = edit(FONT_CHOICE, choice.name)
     suspend fun setRefreshRate(hz: Int) = edit(REFRESH_RATE, hz)
     suspend fun setAnimationSpeed(speed: Float) = edit(ANIMATION_SPEED, speed.coerceIn(0.5f, 2.5f))
+    suspend fun setDockBackgroundAlpha(alpha: Float) =
+        edit(DOCK_BG_ALPHA, (alpha.coerceIn(0f, 1f) * 100).toInt() / 100f)
+    suspend fun setDockSplitIcons(enabled: Boolean) = edit(DOCK_SPLIT_ICONS, enabled)
     suspend fun resetUiDesign() {
         context.dataStore.edit { p ->
             p.remove(FONT_SCALE)
             p.remove(FONT_CHOICE)
             p.remove(REFRESH_RATE)
             p.remove(ANIMATION_SPEED)
+            p.remove(DOCK_BG_ALPHA)
+            p.remove(DOCK_SPLIT_ICONS)
         }
     }
 
@@ -94,5 +101,7 @@ class SettingsStore(private val context: Context) {
         private val FONT_CHOICE = stringPreferencesKey("font_choice")
         private val REFRESH_RATE = intPreferencesKey("refresh_rate")
         private val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
+        private val DOCK_BG_ALPHA = floatPreferencesKey("dock_background_alpha")
+        private val DOCK_SPLIT_ICONS = booleanPreferencesKey("dock_split_icons")
     }
 }

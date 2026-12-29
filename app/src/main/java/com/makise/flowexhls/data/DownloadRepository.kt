@@ -252,7 +252,7 @@ class DownloadRepository(context: Context) {
     }
 
     /** 启动下载并拉起前台服务，保证后台与锁屏时持续下载；超过同时下载数的任务排队等待 */
-    fun start(request: DownloadRequest) {
+    fun start(request: DownloadRequest): String {
         val id = UUID.randomUUID().toString()
         val queued = DownloadTask(
             id = id,
@@ -302,6 +302,7 @@ class DownloadRepository(context: Context) {
             }
         }
         _tasks.update { list -> list.map { if (it.id == id) it.copy(job = job) else it } }
+        return id
     }
 
     private fun stopServiceIfIdle() {

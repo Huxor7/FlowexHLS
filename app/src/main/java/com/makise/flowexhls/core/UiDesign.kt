@@ -15,6 +15,10 @@ data class UiDesign(
     val fontChoice: FontChoice = FontChoice.SYSTEM,
     val refreshRate: Int = 0, // 0 = 跟随系统
     val animationSpeed: Float = 1f,
+    /** 底部导航栏按钮背景透明度：0f 时仅显示图标 */
+    val dockBackgroundAlpha: Float = 1f,
+    /** 图标分离：四个独立圆形图标带间隔，间隔区域透明，点击时带水波纹 */
+    val dockSplitIcons: Boolean = false,
 ) {
     val supportedRefreshRates: List<Int>
         get() = listOf(0, 60, 90, 120, 144)

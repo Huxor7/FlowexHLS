@@ -1,10 +1,16 @@
 package com.makise.flowexhls.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -18,14 +24,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,8 +56,11 @@ data class NavItem(
 )
 
 /**
- * 悬浮底部标签栏：独立圆角浮岛脱离屏幕边缘，选中圆形高亮与对应图标精确同心，
- * 以 EaseOutCubic 280ms 平滑滑动，不随页面滚动，也不占用全宽背景。
+ * 悬浮底部标签栏：
+ * - 合并模式：圆角浮岛 + 同心圆形选中指示，EaseOutCubic 280ms 平滑滑动；
+ * - 图标分离模式：四个带间隔的独立圆形图标，间隙透明，点击时从图标中心向外扩散轻柔水波纹；
+ * - 背景透明度 0%–100%（0% 时只显示图标）；
+ * - 支持按住左右滑动实时切换页面。
  */
 @Composable
 fun FloatingNavigationBar(
@@ -54,6 +68,9 @@ fun FloatingNavigationBar(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    backgroundAlpha: Float = 1f,
+    splitIcons: Boolean = false,
+    onDragStateChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalFlowexColors.current
     val density = LocalDensity.current
@@ -61,23 +78,92 @@ fun FloatingNavigationBar(
     val horizontalPad = 10.dp
     val indicatorSize = Dimens.FloatingNavIndicator
     val itemCount = items.size.coerceAtLeast(1)
+    val alpha = backgroundAlpha.coerceIn(0f, 1f)
+    val currentSelected by rememberUpdatedState(selected)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+
+    // 按住底栏左右滑动：跨越阈值即实时切换页面，拖动结束恢复常规转场时长
+    val dragModifier = Modifier.pointerInput(itemCount) {
+        var accumulated = 0f
+        val threshold = with(density) { 52.dp.toPx() }
+        detectHorizontalDragGestures(
+            onDragStart = {
+                accumulated = 0f
+                onDragStateChange(true)
+            },
+            onHorizontalDrag = { change, dragAmount ->
+                change.consume()
+                accumulated += dragAmount
+                if (kotlin.math.abs(accumulated) >= threshold) {
+                    val step = if (accumulated > 0) 1 else -1
+                    val target = (currentSelected + step).coerceIn(0, itemCount - 1)
+                    accumulated -= step * threshold
+                    if (target != currentSelected) currentOnSelect(target)
+                }
+            },
+            onDragEnd = {
+                accumulated = 0f
+                onDragStateChange(false)
+            },
+            onDragCancel = {
+                accumulated = 0f
+                onDragStateChange(false)
+            },
+        )
+    }
+
+    if (splitIcons) {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(Dimens.FloatingNavHeight)
+                .then(dragModifier),
+        ) {
+            val gap = 14.dp
+            val circleSize = indicatorSize
+            val rowWidth = circleSize * itemCount + gap * (itemCount - 1)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(width = rowWidth, height = circleSize),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEachIndexed { index, item ->
+                    val isSelected = index == selected
+                    SplitNavButton(
+                        item = item,
+                        isSelected = isSelected,
+                        alpha = alpha,
+                        buttonSize = circleSize,
+                        onClick = { onSelect(index) },
+                    )
+                }
+            }
+        }
+        return
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.FloatingNavHeight)
-            .shadow(
-                elevation = 10.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = colors.shadow,
-                spotColor = colors.shadow,
+            .then(
+                if (alpha > 0.02f) {
+                    Modifier.shadow(
+                        elevation = 10.dp * alpha,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = colors.shadow,
+                        spotColor = colors.shadow,
+                    )
+                } else Modifier,
             )
             .clip(shape)
-            .background(colors.navContainer)
-            .border(Dimens.CardBorder, colors.cardBorder, shape),
+            .background(colors.navContainer.copy(alpha = alpha))
+            .border(Dimens.CardBorder, colors.cardBorder.copy(alpha = alpha), shape)
+            .then(dragModifier),
     ) {
-        // BoxWithConstraints 的 maxWidth / maxHeight 即浮岛内容区尺寸（不含外部 modifier 的 padding）
         val slotWidth = (maxWidth - horizontalPad * 2) / itemCount
         val animatedIndex by animateFloatAsState(
             targetValue = selected.toFloat().coerceIn(0f, (itemCount - 1).toFloat()),
@@ -85,23 +171,25 @@ fun FloatingNavigationBar(
             label = "nav_indicator_position",
         )
 
-        // 圆形选中指示：与 Row 中每个 weight(1f) 槽位共用同一套坐标，保证水平、垂直都同心
-        Box(
-            modifier = Modifier
-                .size(indicatorSize)
-                .offset {
-                    IntOffset(
-                        x = with(density) {
-                            (horizontalPad.toPx() +
-                                animatedIndex * slotWidth.toPx() +
-                                (slotWidth.toPx() - indicatorSize.toPx()) / 2f).roundToInt()
-                        },
-                        y = with(density) { ((maxHeight - indicatorSize) / 2).toPx().roundToInt() },
-                    )
-                }
-                .clip(CircleShape)
-                .background(colors.navSelected),
-        )
+        // 圆形选中指示：与 Row 中每个 weight(1f) 槽位共用同一套坐标，保证同心
+        if (alpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .size(indicatorSize)
+                    .offset {
+                        IntOffset(
+                            x = with(density) {
+                                (horizontalPad.toPx() +
+                                    animatedIndex * slotWidth.toPx() +
+                                    (slotWidth.toPx() - indicatorSize.toPx()) / 2f).roundToInt()
+                            },
+                            y = with(density) { ((maxHeight - indicatorSize) / 2).toPx().roundToInt() },
+                        )
+                    }
+                    .clip(CircleShape)
+                    .background(colors.navSelected.copy(alpha = alpha)),
+            )
+        }
 
         Row(
             modifier = Modifier
@@ -137,6 +225,75 @@ fun FloatingNavigationBar(
                 }
             }
         }
+    }
+}
+
+/** 图标分离模式下的独立圆形按钮：点击时由图标中心向外扩散柔和的水波纹。 */
+@Composable
+private fun SplitNavButton(
+    item: NavItem,
+    isSelected: Boolean,
+    alpha: Float,
+    buttonSize: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    val colors = LocalFlowexColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val ripple = remember { Animatable(0f) }
+    var clickCount by remember { mutableIntStateOf(0) }
+    val rippleMs = MotionTokens.scaled(360)
+    val background by animateColorAsState(
+        targetValue = when {
+            isSelected -> colors.navSelected.copy(alpha = alpha)
+            else -> colors.navContainer.copy(alpha = alpha * 0.75f)
+        },
+        animationSpec = MotionTokens.gentle(),
+        label = "split_nav_background",
+    )
+
+    LaunchedEffect(clickCount) {
+        if (clickCount == 0) return@LaunchedEffect
+        ripple.snapTo(0f)
+        ripple.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(rippleMs, easing = MotionTokens.EaseOutCubic),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .size(buttonSize)
+            .pressScale(interaction, 0.93f)
+            .clip(CircleShape)
+            .background(background)
+            .then(
+                if (alpha > 0.01f) Modifier.border(Dimens.CardBorder, colors.cardBorder.copy(alpha = alpha), CircleShape)
+                else Modifier,
+            )
+            .clickable(interactionSource = interaction, indication = null) {
+                clickCount++
+                onClick()
+            }
+            .semantics { contentDescription = item.label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val phase = ripple.value
+            if (phase > 0f && phase < 1f) {
+                val radius = (size.minDimension / 2f) * (0.28f + 0.92f * phase)
+                drawCircle(
+                    color = (if (isSelected) colors.onNavSelected else colors.accent)
+                        .copy(alpha = 0.32f * (1f - phase)),
+                    radius = radius,
+                )
+            }
+        }
+        Icon(
+            imageVector = item.icon,
+            contentDescription = null,
+            tint = if (isSelected) colors.onNavSelected else colors.onCardSecondary,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 

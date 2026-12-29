@@ -2,7 +2,6 @@ package com.makise.flowexhls.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -322,12 +321,12 @@ fun AnimatedTaskCard(
             )
             .clip(shape)
             .background(container)
-            .border(Dimens.CardBorder, borderColor, shape),
+            .border(Dimens.CardBorder, borderColor, shape)
+            .clip(shape),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize(animationSpec = MotionTokens.gentle(MotionTokens.DurationStandard))
                 .padding(Dimens.CardPadding),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -104,6 +104,7 @@ private const val SCREEN_HISTORY = "history"
 private fun FlowexHLSApp(vm: MainViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var screen by rememberSaveable { mutableStateOf(SCREEN_MAIN) }
+    var dockDragging by remember { mutableStateOf(false) }
     val settings by vm.settings.collectAsState()
     val context = LocalContext.current
     val activity = context as? Activity
@@ -148,8 +149,8 @@ private fun FlowexHLSApp(vm: MainViewModel) {
     }
 
     val pageState = rememberSaveableStateHolder()
-    val pageMs = MotionTokens.scaled(MotionTokens.DurationPage)
-    val exitMs = MotionTokens.scaled(MotionTokens.DurationExit)
+    val pageMs = MotionTokens.scaled(if (dockDragging) 170 else MotionTokens.DurationPage)
+    val exitMs = MotionTokens.scaled(if (dockDragging) 150 else MotionTokens.DurationExit)
     val fadeSpec = tween<Float>(pageMs, easing = MotionTokens.EaseOutCubic)
     val slideSpec = tween<IntOffset>(pageMs, easing = MotionTokens.EaseOutCubic)
     val exitFadeSpec = tween<Float>(exitMs, easing = MotionTokens.EaseOutCubic)
@@ -248,6 +249,9 @@ private fun FlowexHLSApp(vm: MainViewModel) {
                         items = items,
                         selected = tab,
                         onSelect = { tab = it },
+                        backgroundAlpha = settings.ui.dockBackgroundAlpha,
+                        splitIcons = settings.ui.dockSplitIcons,
+                        onDragStateChange = { dockDragging = it },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()

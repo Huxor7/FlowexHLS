@@ -342,6 +342,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setFontChoice(choice: FontChoice) = viewModelScope.launch { settingsStore.setFontChoice(choice) }
     fun setRefreshRate(hz: Int) = viewModelScope.launch { settingsStore.setRefreshRate(hz) }
     fun setAnimationSpeed(speed: Float) = viewModelScope.launch { settingsStore.setAnimationSpeed(speed) }
+    fun setDockBackgroundAlpha(alpha: Float) = viewModelScope.launch { settingsStore.setDockBackgroundAlpha(alpha) }
+    fun setDockSplitIcons(enabled: Boolean) = viewModelScope.launch { settingsStore.setDockSplitIcons(enabled) }
     fun resetUiDesign() = viewModelScope.launch { settingsStore.resetUiDesign() }
 
     fun mergeLocal(video: Uri, audio: Uri, name: String) =

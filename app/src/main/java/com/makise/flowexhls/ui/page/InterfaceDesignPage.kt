@@ -16,9 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -140,7 +142,7 @@ fun InterfaceDesignPage(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "Material 3 · 字体 · 刷新率 · 动效",
+                        "Material 3 · 字体 · 刷新率 · 动效 · 底栏",
                         fontSize = 12.sp,
                         color = colors.onCardSecondary,
                         maxLines = 1,
@@ -197,9 +199,42 @@ fun InterfaceDesignPage(
             }
         }
 
+        item(key = "design-dock") {
+            Column(Modifier.staggeredEntrance(3)) {
+                SettingSectionTitle("底部导航栏")
+                var liveAlpha by remember(ui.dockBackgroundAlpha) {
+                    mutableFloatStateOf(ui.dockBackgroundAlpha)
+                }
+                SettingSliderRow(
+                    icon = Icons.Rounded.Layers,
+                    title = "按钮背景透明度",
+                    subtitle = "0% 时仅显示图标，不显示浮岛背景与选中圆",
+                    value = liveAlpha,
+                    valueRange = 0f..1f,
+                    steps = 19,
+                    valueText = "${(liveAlpha * 100).roundToInt()}%",
+                    onValueChange = { liveAlpha = (it * 100).roundToInt() / 100f },
+                    onValueChangeFinished = { vm.setDockBackgroundAlpha(liveAlpha) },
+                )
+                SettingItemRow(
+                    icon = Icons.Rounded.Animation,
+                    title = "图标分离",
+                    subtitle = "四个独立圆形图标带间隔，间隙透明；点击出现柔和扩散水波纹，按住底栏可左右滑动切页",
+                    currentValue = if (ui.dockSplitIcons) "开启" else "关闭",
+                    trailing = {
+                        Switch(
+                            checked = ui.dockSplitIcons,
+                            onCheckedChange = vm::setDockSplitIcons,
+                        )
+                    },
+                    showDivider = false,
+                )
+            }
+        }
+
         item(key = "design-reset") {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).staggeredEntrance(3),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).staggeredEntrance(4),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedButton(

@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -26,8 +28,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +86,7 @@ private fun InfoDialogShell(
     }
 }
 
-/** 完整更新日志（含 v1.0.0 初始版本）。 */
+/** 完整更新日志：顶部版本按钮切换，点进对应版本才显示该版本的详细分组日志。 */
 @Composable
 fun ChangelogDialog(
     currentVersion: String,
@@ -86,71 +94,122 @@ fun ChangelogDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalFlowexColors.current
+    var selectedCode by remember(currentCode) { mutableIntStateOf(CHANGELOG.first().code) }
+    val selected = CHANGELOG.firstOrNull { it.code == selectedCode } ?: CHANGELOG.first()
+    val primary = MaterialTheme.colorScheme.primary
+
     InfoDialogShell(title = "更新日志", onDismiss = onDismiss) {
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(CHANGELOG, key = { it.code }) { rel ->
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Text(
+                "选择版本查看详细说明",
+                fontSize = 11.sp,
+                color = colors.onCardSecondary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                    CHANGELOG.forEach { rel ->
+                        val active = rel.code == selected.code
                         Text(
-                            "v${rel.version}",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = "v${rel.version}" + if (rel.code == currentCode) " · 当前" else "",
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) MaterialTheme.colorScheme.onPrimary else colors.onCard,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    if (active) primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    RoundedCornerShape(20.dp),
+                                )
+                                .clickable { selectedCode = rel.code }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
                             maxLines = 1,
                         )
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            "${rel.date} · build ${rel.code}",
-                            fontSize = 11.sp,
-                            color = colors.onCardSecondary,
-                            maxLines = 1,
-                        )
-                        if (rel.code == currentCode) {
+                    }
+            }
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = colors.divider, thickness = 0.75.dp)
+            Spacer(Modifier.height(10.dp))
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "header-${selected.code}") {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "v${selected.version}",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = primary,
+                                maxLines = 1,
+                            )
                             Spacer(Modifier.size(8.dp))
                             Text(
-                                "当前版本",
+                                selected.tag,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = primary,
                                 modifier = Modifier
-                                    .background(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                        RoundedCornerShape(6.dp),
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    .background(primary.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
                             )
+                            if (selected.code == currentCode) {
+                                Spacer(Modifier.size(6.dp))
+                                Text(
+                                    "当前版本",
+                                    fontSize = 10.sp,
+                                    color = colors.onCardSecondary,
+                                )
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        rel.title,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onCard,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(5.dp))
-                    rel.notes.forEach { note ->
+                        Spacer(Modifier.height(3.dp))
                         Text(
-                            "• $note",
-                            fontSize = 12.sp,
-                            lineHeight = 19.sp,
+                            "${selected.date} · build ${selected.code}",
+                            fontSize = 11.sp,
                             color = colors.onCardSecondary,
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            selected.title,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onCard,
+                            lineHeight = 20.sp,
+                        )
                     }
                 }
-            }
-            item {
-                Text(
-                    "共 ${CHANGELOG.size} 个版本 · 当前安装 v$currentVersion ($currentCode)",
-                    fontSize = 11.sp,
-                    color = colors.onCardSecondary,
-                )
+                selected.sections.forEach { section ->
+                    item(key = "${selected.code}-${section.title}") {
+                        Column {
+                            Text(
+                                section.title,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = primary,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            section.items.forEach { line ->
+                                Text(
+                                    "• $line",
+                                    fontSize = 12.sp,
+                                    lineHeight = 19.sp,
+                                    color = colors.onCardSecondary,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                            }
+                        }
+                    }
+                }
+                item(key = "footer-${selected.code}") {
+                    Text(
+                        "共 ${CHANGELOG.size} 个版本 · 当前安装 v$currentVersion ($currentCode)",
+                        fontSize = 11.sp,
+                        color = colors.onCardSecondary,
+                    )
+                }
             }
         }
     }
