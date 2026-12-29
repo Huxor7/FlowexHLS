@@ -1,7 +1,7 @@
-StreamTie NOTICE
+FlowexHLS NOTICE
 ================
 
-StreamTie — m3u8 视频下载、封装与预览工具
+FlowexHLS（应用名：流源析取）— m3u8 视频下载、封装与预览工具
 Copyright (c) 2026 Huxor7
 Licensed under the MIT License (see LICENSE).
 
@@ -21,8 +21,8 @@ Kotlin
   License: Apache License 2.0
   URL: https://github.com/JetBrains/kotlin
 
-Jetpack Compose / AndroidX (Compose UI, Foundation, Material, Material 2,
-Material 3, Activity, Core, Lifecycle, DataStore, Media3)
+Jetpack Compose / AndroidX (Compose UI, Foundation, Material 3,
+Activity, Core, Lifecycle, DataStore, Media3)
   Version: Compose BOM 2026.05.01 / Media3 1.11.2 / Activity 1.13.0 /
            Core 1.18.0 / Lifecycle 2.10.0 / DataStore 1.2.1
   Copyright: The Android Open Source Project
@@ -36,12 +36,6 @@ MaterialKolor
   License: MIT License
   URL: https://github.com/jordond/materialkolor
   Notes: Includes material-color-utilities (also MIT).
-
-miuix-blur (top.yukonga.miuix.kmp:miuix-blur)
-  Version: 0.9.4
-  Copyright: compose-miuix-ui contributors
-  License: Apache License 2.0
-  URL: https://github.com/compose-miuix-ui/miuix
 
 OkHttp
   Version: 5.3.2
@@ -75,27 +69,13 @@ Robolectric
 3. Design references and adapted code
 -------------------------------------
 
-AndroidLiquidGlass
-  Copyright: Kyant0 and contributors
-  License: Apache License 2.0 (as stated in the adapted source file header)
-  URL: https://github.com/Kyant0/AndroidLiquidGlass
-  Usage: The SDF rounded-rectangle refraction and chromatic dispersion shader
-         in app/src/main/java/com/makise/streamtie/ui/components/Lens.kt is
-         adapted from this project under its Apache-2.0 license, as noted in
-         the file header. The file header also notes it was mirrored through
-         the compose-miuix-ui example.
-  License notice: This adapted file remains subject to the Apache License 2.0;
-         the MIT License of StreamTie applies to the project as a whole to
-         the extent permitted, and does not remove the Apache-2.0 obligations
-         for the adapted file.
-
 FluxTie
   Copyright: makise2060 and contributors
   License: GPL-3.0
   URL: https://github.com/makise2060/FluxTie
   Usage: Design language, visual style, theme architecture, floating Dock and
          project-organization reference ONLY. No source code from FluxTie is
-         copied or included in StreamTie. StreamTie is distributed under the
+         copied or included in FlowexHLS. FlowexHLS is distributed under the
          MIT License and does not include GPL-licensed code. If you believe
          any code is derived from FluxTie, please open an Issue or contact the
          maintainer so it can be reviewed and corrected.
@@ -105,9 +85,29 @@ fluxdo
   License: See the upstream project page
   Usage: UI visual style reference only; no source code copied.
 
+FrameGIF
+  Copyright: yuncold and contributors
+  License: GPL-3.0-only
+  URL: https://github.com/yuncold/FrameGIF
+  Usage: Visual style and motion-design reference ONLY (dark low-contrast
+         surfaces, rounded cards, easing/timing ideas and interaction
+         patterns). No source code, drawable, or verbatim animation code is
+         copied. The Compose motion components in FlowexHLS are independently
+         written with different structure, naming and parameters; FlowexHLS
+         contains no GPL-3.0 code and remains MIT-licensed.
+
+BiliPai
+  Copyright: jay3-yy and contributors
+  License: GPL-3.0
+  URL: https://github.com/jay3-yy/BiliPai
+  Usage: Settings list-row layout, bottom-sheet single-choice dialog and
+         floating navigation bar interaction-style reference ONLY. No source
+         code, resource, or verbatim component is copied; the Material 3
+         components in FlowexHLS are independently implemented.
+
 Android 17 SDK / Android platform
   Copyright: Google LLC / Android Open Source Project
-  StreamTie targets and compiles against Android 17 (API 37). Android SDK
+  FlowexHLS targets and compiles against Android 17 (API 37). Android SDK
   components are governed by the Android SDK license terms and are not
   redistributed in this repository.
 
@@ -115,10 +115,11 @@ Android 17 SDK / Android platform
 4. AI-generated content notice
 ------------------------------
 
-StreamTie is a personal AI practice project. Most of its source code was
+FlowexHLS is a personal AI practice project. Most of its source code was
 generated with the assistance of large language models, mainly
 DeepSeek V4.1 Flash and HY 4.1 Flash, under human direction, review and
-testing. AI-generated code may contain defects, omissions or inaccuracies.
+testing. The Material 3 UI and motion design of v2.0.0 were refactored with
+MiniMax-M4. AI-generated code may contain defects, omissions or inaccuracies.
 The maintainer makes no warranty of fitness for any particular purpose and
 assumes no liability for any loss arising from use of this project. See the
 "AI 创作声明" and "免责声明" sections in README.md for details.

@@ -4,7 +4,6 @@ agp = "9.4.0"
 kotlin = "2.3.21"
 compose-bom = "2026.05.01"
 material-kolor = "5.0.1"
-miuix-blur = "0.9.4"
 okhttp3 = "5.3.2"
 coroutines = "1.11.0"
 activity = "1.13.0"
@@ -26,12 +25,10 @@ compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 compose-animation = { group = "androidx.compose.animation", name = "animation" }
-compose-material = { group = "androidx.compose.material", name = "material" }
 compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 
 material-kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "material-kolor" }
-miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur", version.ref = "miuix-blur" }
 
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core" }

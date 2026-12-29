@@ -11,8 +11,8 @@ body:
     id: app-version
     attributes:
       label: 应用版本
-      description: 设置页「关于 StreamTie」中可查看，例如 1.6.0 (9)
-      placeholder: "1.6.0 (9)"
+      description: 设置页「关于 流源析取」中可查看，例如 2.0.0 (13)
+      placeholder: "2.0.0 (13)"
     validations:
       required: true
   - type: input
@@ -27,13 +27,16 @@ body:
     attributes:
       label: 问题涉及模块
       options:
-        - 下载 / 解析 m3u8
+        - 下载 / 解析 m3u8 / 取消解析
         - 封装 MP4 / 音频
-        - 任务中心
+        - 任务中心 / 下载历史 / 打开方式
+        - 同时下载数 / 排队
+        - 首页历史记录
         - 视频预览 / 全屏
         - 本地音视频合并
-        - 设置 / 界面设计
-        - 液态玻璃 / 界面显示
+        - 设置 / 界面设计 / 动效
+        - 主题 / 深浅色 / AMOLED 显示
+        - 关于页 / 开源说明
         - 其他
     validations:
       required: true

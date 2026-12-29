@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "StreamTie"
+rootProject.name = "FlowexHLS"
 include(":app")

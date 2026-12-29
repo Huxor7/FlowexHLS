@@ -1,0 +1,263 @@
+package com.makise.flowexhls
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.material.icons.automirrored.rounded.MergeType
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.makise.flowexhls.core.MainViewModel
+import com.makise.flowexhls.core.MotionTokens
+import com.makise.flowexhls.ui.components.FloatingNavigationBar
+import com.makise.flowexhls.ui.components.NavItem
+import com.makise.flowexhls.ui.page.AboutPage
+import com.makise.flowexhls.ui.page.HistoryPage
+import com.makise.flowexhls.ui.page.HomePage
+import com.makise.flowexhls.ui.page.InterfaceDesignPage
+import com.makise.flowexhls.ui.page.MergePage
+import com.makise.flowexhls.ui.page.SettingsPage
+import com.makise.flowexhls.ui.page.TasksPage
+import com.makise.flowexhls.ui.theme.Dimens
+import com.makise.flowexhls.ui.theme.FlowexHLSTheme
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val vm: MainViewModel = ViewModelProvider(this)[MainViewModel::class.java]
+        intent.data?.toString()?.takeIf { it.contains("m3u8", ignoreCase = true) }?.let(vm::setUrl)
+        intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.let { downloadUrl ->
+            vm.setUrl(downloadUrl)
+            vm.resolve()
+        }
+
+        setContent {
+            val settings by vm.settings.collectAsState()
+            FlowexHLSTheme(settings) {
+                FlowexHLSApp(vm)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val downloadUrl = intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL) ?: return
+        val vm: MainViewModel = ViewModelProvider(this)[MainViewModel::class.java]
+        vm.setUrl(downloadUrl)
+        vm.resolve()
+    }
+}
+
+private const val SCREEN_MAIN = "main"
+private const val SCREEN_DESIGN = "design"
+private const val SCREEN_ABOUT = "about"
+private const val SCREEN_HISTORY = "history"
+
+@Composable
+private fun FlowexHLSApp(vm: MainViewModel) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var screen by rememberSaveable { mutableStateOf(SCREEN_MAIN) }
+    val settings by vm.settings.collectAsState()
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    fun hasNotification(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    var notificationGranted by remember { mutableStateOf(hasNotification()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationGranted = hasNotification()
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotification()) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // 向窗口系统声明刷新率偏好；0 表示跟随系统动态刷新率
+    LaunchedEffect(settings.ui.refreshRate) {
+        val attrs = activity?.window?.attributes
+        if (attrs != null) {
+            attrs.preferredRefreshRate = settings.ui.refreshRate.toFloat()
+            activity.window?.attributes = attrs
+        }
+    }
+
+    BackHandler(enabled = screen != SCREEN_MAIN) {
+        screen = SCREEN_MAIN
+    }
+
+    val items = remember {
+        listOf(
+            NavItem("下载", Icons.Rounded.Download),
+            NavItem("任务", Icons.AutoMirrored.Rounded.ListAlt),
+            NavItem("合并", Icons.AutoMirrored.Rounded.MergeType),
+            NavItem("设置", Icons.Rounded.Settings),
+        )
+    }
+
+    val pageState = rememberSaveableStateHolder()
+    val pageMs = MotionTokens.scaled(MotionTokens.DurationPage)
+    val exitMs = MotionTokens.scaled(MotionTokens.DurationExit)
+    val fadeSpec = tween<Float>(pageMs, easing = MotionTokens.EaseOutCubic)
+    val slideSpec = tween<IntOffset>(pageMs, easing = MotionTokens.EaseOutCubic)
+    val exitFadeSpec = tween<Float>(exitMs, easing = MotionTokens.EaseOutCubic)
+    val exitSlideSpec = tween<IntOffset>(exitMs, easing = MotionTokens.EaseOutCubic)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                (fadeIn(fadeSpec) + slideInHorizontally(slideSpec) { it / 24 }) togetherWith
+                    (fadeOut(exitFadeSpec) + slideOutHorizontally(exitSlideSpec) { -it / 32 })
+            },
+            label = "secondary_page_transition",
+        ) { current ->
+            when (current) {
+                SCREEN_DESIGN -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
+                    InterfaceDesignPage(vm = vm, onBack = { screen = SCREEN_MAIN })
+                }
+
+                SCREEN_ABOUT -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
+                    AboutPage(onBack = { screen = SCREEN_MAIN })
+                }
+
+                SCREEN_HISTORY -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
+                    HistoryPage(
+                        vm = vm,
+                        onBack = { screen = SCREEN_MAIN },
+                        onEntrySelected = {
+                            tab = 0
+                            screen = SCREEN_MAIN
+                        },
+                    )
+                }
+
+                else -> Box(Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding(),
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            AnimatedContent(
+                                targetState = tab,
+                                transitionSpec = {
+                                    val direction = if (targetState > initialState) 1 else -1
+                                    (fadeIn(fadeSpec) + slideInHorizontally(slideSpec) { direction * it / 18 }) togetherWith
+                                        (fadeOut(exitFadeSpec) + slideOutHorizontally(exitSlideSpec) { -direction * it / 24 })
+                                },
+                                label = "tab_pages_transition",
+                                modifier = Modifier.fillMaxSize(),
+                            ) { page ->
+                                pageState.SaveableStateProvider(page) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        when (page) {
+                                            0 -> HomePage(
+                                                vm = vm,
+                                                onGoTasks = { tab = 1 },
+                                                onOpenHistory = { screen = SCREEN_HISTORY },
+                                                notificationGranted = notificationGranted,
+                                                onRequestNotification = {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                    }
+                                                },
+                                            )
+                                            1 -> TasksPage(vm)
+                                            2 -> MergePage(vm)
+                                            else -> SettingsPage(
+                                                vm = vm,
+                                                onOpenInterfaceDesign = { screen = SCREEN_DESIGN },
+                                                onOpenAbout = { screen = SCREEN_ABOUT },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    FloatingNavigationBar(
+                        items = items,
+                        selected = tab,
+                        onSelect = { tab = it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(
+                                horizontal = Dimens.FloatingNavHorizontal,
+                                vertical = Dimens.FloatingNavBottom,
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}

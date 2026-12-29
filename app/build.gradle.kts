@@ -12,18 +12,18 @@ kotlin {
 }
 
 android {
-    namespace = "com.makise.streamtie"
+    namespace = "com.makise.flowexhls"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.makise.streamtie"
+        applicationId = "com.makise.flowexhls"
         minSdk = 26
         targetSdk = 37
         // 版本规范：每次发布递增 versionCode，并按语义化更新 versionName，
-        // 同时在 app/src/main/java/com/makise/streamtie/core/Changelog.kt 追加对应版本更新日志。
-        versionCode = 9
-        versionName = "1.6.0"
+        // 同时在 app/src/main/java/com/makise/flowexhls/core/Changelog.kt 追加对应版本更新日志。
+        versionCode = 13
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 仅打包主流 ABI，控制安装包体积（当前实现为纯 Java，无原生 .so）
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -70,16 +70,13 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.foundation)
     implementation(libs.compose.animation)
-    implementation(libs.compose.material)
     implementation(libs.compose.material.icons.core)
     implementation(libs.compose.material.icons.extended)
     debugImplementation(libs.compose.ui.tooling)
 
-    // 与 FluxTie 一致的动态配色与液态玻璃底座
-    // Material3 仅用于承载 MaterialKolor 生成的 HCT ColorScheme，UI 组件仍以 Material 2 为基座
-    implementation(libs.material.kolor)
+    // 原生 Material 3 组件 + MaterialKolor HCT 动态取色（Material You）
     implementation("androidx.compose.material3:material3")
-    implementation(libs.miuix.blur)
+    implementation(libs.material.kolor)
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

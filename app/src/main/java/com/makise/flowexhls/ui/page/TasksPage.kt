@@ -1,0 +1,280 @@
+package com.makise.flowexhls.ui.page
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.makise.flowexhls.core.MainViewModel
+import com.makise.flowexhls.data.DownloadTask
+import com.makise.flowexhls.data.Progress
+import com.makise.flowexhls.ui.components.AnimatedButton
+import com.makise.flowexhls.ui.components.AnimatedIconButton
+import com.makise.flowexhls.ui.components.AnimatedListItem
+import com.makise.flowexhls.ui.components.AnimatedTaskCard
+import com.makise.flowexhls.ui.components.BentoCard
+import com.makise.flowexhls.ui.components.SectionTitle
+import com.makise.flowexhls.ui.components.TaskCardState
+import com.makise.flowexhls.ui.components.staggeredEntrance
+import com.makise.flowexhls.ui.theme.Dimens
+import com.makise.flowexhls.ui.theme.LocalFlowexColors
+import com.makise.flowexhls.ui.theme.LocalUiDesign
+import com.makise.flowexhls.ui.theme.cardShape
+import java.util.Locale
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var index = 0
+    while (value >= 1024.0 && index < units.lastIndex) {
+        value /= 1024.0
+        index++
+    }
+    return if (index == 0) "${bytes} B" else String.format(Locale.US, "%.1f %s", value, units[index])
+}
+
+private fun formatSpeed(bytesPerSec: Long): String =
+    if (bytesPerSec <= 0L) "--" else "${formatBytes(bytesPerSec)}/s"
+
+@Composable
+fun TasksPage(vm: MainViewModel) {
+    val tasks by vm.tasks.collectAsState()
+    val context = LocalContext.current
+    val colors = LocalFlowexColors.current
+    val design = LocalUiDesign.current
+    var pendingDelete by remember { mutableStateOf<DownloadTask?>(null) }
+
+    pendingDelete?.let { task ->
+        val hasFile = task.output?.exists() == true
+        Dialog(onDismissRequest = { pendingDelete = null }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = design.cardShape(),
+                color = colors.cardElevated,
+                shadowElevation = 8.dp,
+            ) {
+                Column(Modifier.padding(Dimens.Space20)) {
+                    Text(
+                        "删除任务",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onCard,
+                    )
+                    Spacer(Modifier.height(Dimens.Space8))
+                    Text(
+                        "「${task.title}」\n选择仅删除任务记录，还是同时删除已下载的文件。",
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        color = colors.onCardSecondary,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.Space8)) {
+                        if (hasFile) {
+                            AnimatedButton(
+                                onClick = {
+                                    vm.deleteTask(task.id, deleteFile = true)
+                                    pendingDelete = null
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("删除文件与记录") }
+                        }
+                        AnimatedButton(
+                            onClick = {
+                                vm.deleteTask(task.id, deleteFile = false)
+                                pendingDelete = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            outlined = true,
+                        ) { Text("仅删除记录") }
+                        AnimatedButton(
+                            onClick = { pendingDelete = null },
+                            modifier = Modifier.fillMaxWidth(),
+                            textOnly = true,
+                        ) { Text("取消", color = colors.onCardSecondary) }
+                    }
+                }
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(
+            start = Dimens.PageHorizontal,
+            end = Dimens.PageHorizontal,
+            bottom = Dimens.BottomContentInset,
+        ),
+        verticalArrangement = Arrangement.spacedBy(Dimens.ListSpacing),
+    ) {
+        item(key = "tasks-header") {
+            Column(Modifier.padding(top = 8.dp).staggeredEntrance(0)) {
+                Text(
+                    "下载任务",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onCard,
+                )
+                Spacer(Modifier.height(Dimens.Space4))
+                Text(
+                    "输出目录：${vm.currentOutputDir().absolutePath}",
+                    fontSize = 11.sp,
+                    color = colors.onCardSecondary,
+                )
+            }
+        }
+        if (tasks.isEmpty()) {
+            item(key = "tasks-empty") {
+                AnimatedListItem(index = 1) {
+                    BentoCard {
+                        SectionTitle("暂无任务", "在「下载」页粘贴 m3u8 地址开始")
+                    }
+                }
+            }
+        }
+        itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
+            val p = task.progress
+            val active = p.stage in listOf(
+                Progress.Stage.QUEUED,
+                Progress.Stage.PARSING,
+                Progress.Stage.DOWNLOADING,
+                Progress.Stage.MERGING,
+            )
+            val done = p.stage == Progress.Stage.DONE
+            val failed = p.stage == Progress.Stage.FAILED
+            val cardState = when {
+                active -> TaskCardState.ACTIVE
+                done -> TaskCardState.DONE
+                failed -> TaskCardState.FAILED
+                else -> TaskCardState.CANCELLED
+            }
+            val stageText = when (p.stage) {
+                Progress.Stage.QUEUED -> p.message.ifBlank { "排队中…" }
+                Progress.Stage.PARSING -> "解析中…"
+                Progress.Stage.DOWNLOADING ->
+                    "下载中 ${(p.ratio * 100).toInt()}% · ${p.completed}/${p.total} 分片"
+                Progress.Stage.MERGING -> if (p.message.isNotBlank()) p.message else "正在封装 MP4"
+                Progress.Stage.DONE -> {
+                    val file = task.output
+                    if (file != null && file.exists()) {
+                        "完成 · ${file.name} · ${formatBytes(file.length())}"
+                    } else "完成 · ${p.message}"
+                }
+                Progress.Stage.FAILED -> "失败 · ${p.message}"
+                Progress.Stage.CANCELLED -> "已取消"
+            }
+            val detailText = if (p.stage == Progress.Stage.DOWNLOADING) {
+                val sizeText = if (p.bytesDownloaded > 0) {
+                    "已下载 ${formatBytes(p.bytesDownloaded)}" +
+                        (if (p.totalBytes > 0) " / 预计 ${formatBytes(p.totalBytes)}" else "")
+                } else "正在准备分片…"
+                "$sizeText · 速度 ${formatSpeed(p.speedBps)}"
+            } else null
+            // 排队中的任务还没有进度可言，不显示进度条
+            val showProgress = (active && p.stage != Progress.Stage.QUEUED) || done
+            val progress = when {
+                !showProgress -> null
+                done -> 1f
+                p.stage == Progress.Stage.DOWNLOADING -> p.ratio
+                else -> null
+            }
+            AnimatedTaskCard(
+                title = task.title,
+                state = cardState,
+                statusText = stageText,
+                detailText = detailText,
+                progress = progress,
+                showProgress = showProgress,
+                index = index + 1,
+                modifier = Modifier.animateItem(),
+                headerActions = {
+                    if (active) {
+                        AnimatedIconButton(onClick = { vm.cancelTask(task.id) }) {
+                            Icon(Icons.Rounded.Close, "取消", tint = colors.onCard)
+                        }
+                    }
+                    if (done && task.output?.exists() == true) {
+                        val file = task.output!!
+                        if (file.extension.lowercase() in setOf("mp4", "m4a")) {
+                            AnimatedIconButton(onClick = { vm.repository.openFile(context, file) }) {
+                                Icon(Icons.Rounded.PlayArrow, "播放", tint = colors.accent)
+                            }
+                        }
+                        AnimatedIconButton(onClick = { vm.repository.shareFile(context, file) }) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                "打开方式",
+                                tint = colors.accent,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    AnimatedIconButton(onClick = { pendingDelete = task }) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            "删除",
+                            tint = colors.onCardSecondary,
+                            modifier = Modifier.size(Dimens.IconSizeMedium),
+                        )
+                    }
+                },
+                footer = {
+                    if (done && task.output?.exists() == true) {
+                        val file = task.output!!
+                        Spacer(Modifier.height(Dimens.Space10))
+                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Space8)) {
+                            if (file.extension.lowercase() in setOf("mp4", "m4a")) {
+                                AnimatedButton(
+                                    onClick = { vm.repository.openFile(context, file) },
+                                    modifier = Modifier.weight(1f).height(Dimens.CompactButtonHeight),
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(4.dp))
+                                    Text("播放", fontSize = 12.sp)
+                                }
+                            }
+                            AnimatedButton(
+                                onClick = { vm.repository.shareFile(context, file) },
+                                modifier = Modifier.weight(1f).height(Dimens.CompactButtonHeight),
+                                outlined = true,
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text("打开方式", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                },
+            )
+        }
+        item { Spacer(Modifier.height(4.dp)) }
+    }
+}

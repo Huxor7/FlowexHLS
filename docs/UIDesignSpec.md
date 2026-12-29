@@ -1,0 +1,83 @@
+# FlowexHLS UI 设计规范（1.8.0 起长期生效，2.0.0 补充）
+
+> 本规范自 v1.8.0 起适用于全应用所有页面。后续修改下载页、任务列表页、合并页或新增页面时，必须沿用同一套标准，不再更换样式。
+> 参考 BiliPai 的交互与视觉风格（GPL-3.0，仅设计思路，未复制源码），完全基于原生 Jetpack Compose Material 3 独立实现。
+
+## 1. 技术基座
+
+- **组件库**：`androidx.compose.material3.*`（不再使用 Material 2 组件与 miuix-blur / 液态玻璃）。
+- **主题**：`FlowexHLSTheme` 提供原生 M3 `ColorScheme` + `FlowexColors` 语义派生色。
+- **配色**：Material You 动态取色（Android 12+ 使用系统 `dynamicLightColorScheme` / `dynamicDarkColorScheme`；更低版本或自定义种子色走 MaterialKolor HCT）；支持浅色、深色、AMOLED 纯黑。
+- **圆角与间距**：圆角在代码层锁定为**半圆角 30dp**（`LOCKED_CORNER_RADIUS_DP = 30` / `LockedSquircleShape`），1.9.0 起不再提供圆角设置；间距由 `Dimens` 全局统一。
+
+## 2. 设置页与列表条目
+
+- 设置页为**纯列表行**结构，不使用铺满页面的大卡片堆叠；每行由 `SettingItemRow` 渲染：
+  - 左侧轮廓图标（26dp）+ 标题（16sp SemiBold）+ 小字描述（13sp，最多 3 行）
+  - 右侧统一显示当前值（13sp，单行省略）与 `>` 箭头（20dp）
+  - 行高 `heightIn(min = 80.dp)`，整行可点击，按压缩放 0.985，底部分隔线 0.75dp
+- 分组标题用 `SettingSectionTitle`（13sp Medium，浅灰）。
+- 开关与滑块放列表行内：`SettingItemRow(trailing = { Switch(...) })`、`SettingSliderRow`（标题 + 当前值 + `AbsoluteSlider`）。
+- 「界面设计」「更新日志」「开源项目利用说明」入口均为 `SettingItemRow` + `>` 箭头。
+
+## 3. 单选枚举 → 底部选择弹窗
+
+- 所有单选设置（主题模式、主题颜色来源、种子配色、配色风格、字体族、屏幕刷新率、动效速度）**统一调用 `BottomSelectDialog`**：
+  - Material 3 `ModalBottomSheet`，顶部圆角 28dp，标题 18sp Bold
+  - 每个选项行高 ≥ 60dp，16sp 文字自动换行并省略，选中项显示 `Check` 图标
+  - 点击选项立即选择并关闭弹窗，列表行右侧同步显示当前值
+- **禁止**在设置或二级详情页直接堆放 FilterChip / RadioButton / 一排按钮。
+
+## 4. 控件规范
+
+- 触控热区统一：列表行 ≥ 80dp，弹窗选项 ≥ 60dp，独立按钮 48dp 高。
+- 独立功能按钮（恢复默认设置、立即清理缓存、电池优化设置等）使用 `AnimatedButton`（M3 填充按钮），宽度 `widthIn(min = 140.dp, max = 260.dp)`，**不做细长通栏**；文字 `maxLines = 1` + `TextOverflow.Ellipsis`。
+- 所有文本（标题、描述、当前值、路径、选项、按钮）必须设置 `maxLines` 与 `overflow = TextOverflow.Ellipsis`，杜绝超出屏幕边界。
+- 绝对定位滑块统一使用 `AbsoluteSlider`：按下即定位，松手才持久化，支持 1% 步进。
+
+## 5. 悬浮底部标签栏
+
+- `FloatingNavigationBar`：独立圆角浮岛（`surfaceContainerHigh` + 细描边 + 10dp 阴影），左右 16dp、底部 16dp + 系统导航栏留白，高 72dp，圆角锁定 30dp。
+- 4 个等宽图标槽位（左右内边距 10dp），选中项为 56dp 圆形高亮（`primaryContainer`），位置由槽位中心公式统一计算，与图标水平/垂直精确同心；以 EaseOutCubic 280ms 平滑滑向目标项，无突兀闪烁。
+- 页面内容统一设置 `contentPadding.bottom = Dimens.BottomContentInset`（128dp）避让悬浮栏。
+
+## 6. 动效规范
+
+- 唯一缓动曲线：**EaseOutCubic** `CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)`。
+- 常规时长 **250–350ms**：按压反馈 90ms / 回弹 280ms、标准 280ms、弹窗内容 280ms、页面切换 300ms、列表交错入场 320ms、进度 300ms、退出 250ms。
+- 列表交错入场：`Modifier.staggeredEntrance(index)`（淡入 + 上移 12dp + 0.985 缩放，步长 36ms，最多 7 项）；页面切换淡入 + 轻微位移；选择态、状态色与内容高度平滑过渡，无闪烁。
+- 全部时长通过 `MotionTokens.scaled()` 同时遵循系统动画缩放设置与「界面设计 → 动效速度」。
+- 动效速度四档对应不同倍率与时长（弹窗内显示各自范围）：柔和 0.75×（约 333–427ms）、标准 1×（约 250–320ms）、轻快 1.5×（约 167–213ms）、极速 2×（约 125–160ms）。
+
+## 7. 通用组件清单
+
+| 组件 | 文件 | 职责 |
+|---|---|---|
+| `SettingItemRow` | `ui/components/SettingItemRow.kt` | 设置列表行（图标 + 标题 + 描述 + 当前值 + `>`） |
+| `SettingSliderRow` | `ui/components/SettingItemRow.kt` | 列表行内嵌滑块 |
+| `SettingSectionTitle` | `ui/components/SettingItemRow.kt` | 分组标题 |
+| `BottomSelectDialog` | `ui/components/BottomSelectDialog.kt` | 底部单选选择弹窗 |
+| `FloatingNavigationBar` | `ui/components/FloatingNavigationBar.kt` | 悬浮底部标签栏 |
+| `AbsoluteSlider` | `ui/components/AbsoluteSlider.kt` | 绝对定位 M3 滑块 |
+
+## 8. 二级页面与首页入口（1.9.0 起）
+
+- 所有二级页面（`InterfaceDesignPage`、`AboutPage`、`HistoryPage`）统一使用顶部返回箭头 + 标题，状态栏留白，不显示底部悬浮导航栏，进出遵循 EaseOutCubic 淡入 + 轻微位移；系统返回键可回到主界面。
+- `AboutPage`：应用信息卡 + `SettingItemRow` 列表，提供 GitHub 项目主页、提交 Issue、更新日志、开源项目利用说明、MIT 许可与 AI 创作声明。
+- 首页四个主按钮保持等宽等高：解析地址 / **历史** / 导入 m3u8 / 查看任务。「历史」进入 `HistoryPage`，展示以往成功解析的网络地址，每行右侧注明「已下载」或「未下载」，点击重新解析；解析成功卡片内仍保留「预览视频」按钮。
+| `AnimatedButton` / `AnimatedIconButton` | `ui/components/AnimatedComponents.kt` | 带按压反馈的 M3 按钮 |
+| `CapsuleLoadingBar` | `ui/components/AnimatedComponents.kt` | 中空圆角轨道 + 胶囊实心条加载动画 |
+| `AnimatedTaskCard` / `AnimatedProgressBar` | `ui/components/AnimatedComponents.kt` | 任务卡片与平滑进度条 |
+| `BentoCard` / `SwitchRow` | `ui/components/BentoCard.kt` | 低对比度 M3 卡片与开关行 |
+| `FlowexColors` / `Dimens` / `MotionTokens` | `ui/theme/`, `core/` | 统一配色、尺寸与动效令牌 |
+
+## 8. 合规边界
+
+- BiliPai（GPL-3.0）、FluxTie（GPL-3.0）、FrameGIF（GPL-3.0-only）均**只作设计与交互参考**，未复制其源码；本项目保持 MIT 许可，声明见 `NOTICE` 与应用内「开源项目利用说明」。
+
+## 9. 2.0.0 补充
+
+- **解析加载反馈**：解析按钮在加载期间不再显示旋转动画，而是变为「取消解析」按钮（`Close` 图标 + 文字），点击立即中断网络请求；加载动画统一放到首页地址卡片下方的 `CapsuleLoadingBar`：一条中空粗体圆角轨道，轨道内一条胶囊形实心圆角条来回滑动，实心条颜色为当前主题的鲜艳显眼色（浅色模式蓝色 `#2979FF`，深色模式白色）。
+- **解析成功卡片按钮**：「预览」与「下载并合并」改为左右并排，等宽等高（46dp），沿用全应用锁定的半圆角按钮样式。
+- **文件操作**：高版本 Android 不允许直接跳转到任意文件夹，任务页的文件夹按钮改为唤起系统「打开方式」面板（`ACTION_SEND` + `createChooser`），由用户选择系统文件管理、MT 管理器或第三方播放器。
+- **合并页输入框**：输出文件名默认为空，以灰色提示显示「merged」，用户无需手动删除默认英文名。

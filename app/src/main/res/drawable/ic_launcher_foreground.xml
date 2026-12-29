@@ -12,7 +12,7 @@
     <path
         android:fillColor="#2F57B0"
         android:pathData="M41,36 L55,44 L41,52 Z" />
-    <!-- 液态玻璃回帖气泡：下载折射 -->
+    <!-- 半透明回帖气泡：下载标识 -->
     <path
         android:fillColor="#66D9F0FF"
         android:fillAlpha="0.88"
