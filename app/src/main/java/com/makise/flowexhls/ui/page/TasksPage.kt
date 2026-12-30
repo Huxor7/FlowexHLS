@@ -189,13 +189,17 @@ fun TasksPage(vm: MainViewModel) {
                 Progress.Stage.FAILED -> "失败 · ${p.message}"
                 Progress.Stage.CANCELLED -> "已取消"
             }
-            val detailText = if (p.stage == Progress.Stage.DOWNLOADING) {
-                val sizeText = if (p.bytesDownloaded > 0) {
-                    "已下载 ${formatBytes(p.bytesDownloaded)}" +
-                        (if (p.totalBytes > 0) " / 预计 ${formatBytes(p.totalBytes)}" else "")
-                } else "正在准备分片…"
-                "$sizeText · 速度 ${formatSpeed(p.speedBps)}"
-            } else null
+            // 三个指标各自独立成胶囊，放进单独一行；不使用 / 或 · 分隔，
+            // 等宽 + 固定行高 + 单行省略，杜绝数字变化引起的文字上下跳动
+            val metrics = if (p.stage == Progress.Stage.DOWNLOADING) {
+                buildList {
+                    if (p.bytesDownloaded > 0) {
+                        add("已下载 ${formatBytes(p.bytesDownloaded)}")
+                        if (p.totalBytes > 0) add("预计 ${formatBytes(p.totalBytes)}")
+                    }
+                    add("速度 ${formatSpeed(p.speedBps)}")
+                }
+            } else emptyList()
             // 排队中的任务还没有进度可言，不显示进度条
             val showProgress = (active && p.stage != Progress.Stage.QUEUED) || done
             val progress = when {
@@ -208,7 +212,7 @@ fun TasksPage(vm: MainViewModel) {
                 title = task.title,
                 state = cardState,
                 statusText = stageText,
-                detailText = detailText,
+                metrics = metrics,
                 progress = progress,
                 showProgress = showProgress,
                 index = index + 1,

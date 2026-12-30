@@ -103,3 +103,8 @@
 - **跳转页穿透**：`DownloadEngine.resolve()` 支持目标为网页时自动提取内嵌 m3u8 地址、meta refresh 与脚本跳转目标继续解析（最多 3 层，每层最多 4 个候选），失败时提示中附带已读取到的页面标题。
 - **原网页标题命名**：解析标题优先级 = 外部 Intent 带来的标题（`EXTRA_TITLE` / `document_title` / `EXTRA_SUBJECT` / `ClipData` 标签）→ 跳转页或播放页的 `<title>`（`og:title` 兜底、HTML 实体解码）→ 地址查询参数中的标题 → 来源页面（`EXTRA_REFERRER`）的 `<title>` → 地址路径名。清洗规则：折叠空白、长度 ≤160、忽略链接与纯文件名。
 - **入口解析**：`MainActivity.handleIncomingIntent()` 统一处理 http/https、content/file、`EXTRA_DOWNLOAD_URL` 与 `ACTION_SEND` 文本（自动分离标题与链接）。
+
+## 13. 2.3.1 补充
+
+- **进度条边界**：`AnimatedProgressBar` 的不确定进度滑块限制在 `[0, width - barWidth]` 内往复（`RepeatMode.Reverse`），两个分支的 Canvas 均启用 `clipToBounds()`，杜绝封装阶段滑块越过轨道与卡片边缘。
+- **任务指标胶囊行**：`AnimatedTaskCard.metrics` 在状态文案下方独占一行，使用 `weight(1f)` 等宽三等分胶囊（30dp 高、30dp 半圆角、柔和背景 + 细描边），每项 `maxLines = 1` + 省略号，移除 `/`、`·` 分隔符；下载指标的「已下载 / 预计 / 速度」数值变化不再引起换行与高度跳动。

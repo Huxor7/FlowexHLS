@@ -28,6 +28,21 @@ data class Release(
 
 val CHANGELOG: List<Release> = listOf(
     Release(
+        version = "2.3.1",
+        code = 17,
+        date = "2026-12-31",
+        title = "封装进度条越界修复与任务指标胶囊化",
+        tag = "问题修复",
+        sections = listOf(
+            ReleaseSection("修复", listOf(
+                "修复下载完成后「正在封装 MP4」阶段不确定进度条的滑块溢出轨道：原滑块起点为负值且 Canvas 未做裁剪，会越过白色轨道左端甚至贴到卡片边缘；现改为在轨道内部往复滑动并启用 clipToBounds，进度条严格限制在轨道内",
+            )),
+            ReleaseSection("优化", listOf(
+                "任务界面下载指标重新排版：「已下载」「预计」「速度」从同一行混合文本中拆出，改为独占一行的三枚等宽胶囊，去掉 / 与 · 分隔符；固定胶囊高度、单行显示与等宽分配，数字变化时不再换行或上下跳动",
+            )),
+        ),
+    ),
+    Release(
         version = "2.3.0",
         code = 16,
         date = "2026-12-31",

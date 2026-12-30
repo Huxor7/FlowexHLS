@@ -3,7 +3,6 @@ package com.makise.flowexhls.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -21,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -214,20 +215,22 @@ fun AnimatedProgressBar(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(cycleMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
+                animation = tween(cycleMs, easing = MotionTokens.EaseOutCubic),
+                repeatMode = RepeatMode.Reverse,
             ),
             label = "progress_shift",
         )
-        Canvas(modifier.height(Dimens.ProgressHeight)) {
+        Canvas(modifier.height(Dimens.ProgressHeight).clipToBounds()) {
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             drawRoundRect(color = trackColor, cornerRadius = radius)
-            val barWidth = size.width * 0.36f
-            val left = (size.width + barWidth) * shift - barWidth
+            val barWidth = (size.width * 0.36f).coerceAtMost(size.width)
+            // 滑块始终留在轨道内部（0 .. width-barWidth）往复，绝不越出左/右边界
+            val travel = (size.width - barWidth).coerceAtLeast(0f)
+            val left = travel * shift
             drawRoundRect(
                 color = barColor,
                 topLeft = Offset(left, 0f),
-                size = Size(barWidth.coerceAtMost(size.width), size.height),
+                size = Size(barWidth, size.height),
                 cornerRadius = radius,
             )
         }
@@ -237,7 +240,7 @@ fun AnimatedProgressBar(
             animationSpec = MotionTokens.gentle(MotionTokens.DurationProgress),
             label = "progress_value",
         )
-        Canvas(modifier.height(Dimens.ProgressHeight)) {
+        Canvas(modifier.height(Dimens.ProgressHeight).clipToBounds()) {
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             drawRoundRect(color = trackColor, cornerRadius = radius)
             if (animated > 0f) {
@@ -262,6 +265,8 @@ fun AnimatedTaskCard(
     state: TaskCardState,
     statusText: String,
     detailText: String? = null,
+    /** 独立一行的胶囊指标（如「已下载」「预计」「速度」），每项等宽单行，避免数字变化引起跳动 */
+    metrics: List<String> = emptyList(),
     progress: Float? = null,
     showProgress: Boolean = false,
     index: Int = 0,
@@ -373,6 +378,39 @@ fun AnimatedTaskCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) { headerActions() }
+            }
+            if (metrics.isNotEmpty()) {
+                Spacer(Modifier.height(Dimens.Space8))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.Space6),
+                ) {
+                    val chipShape = RoundedCornerShape(30.dp)
+                    val chipBg = if (colors.isDark) colors.card.copy(alpha = 0.38f)
+                    else Color.White.copy(alpha = 0.62f)
+                    val chipBorder = if (colors.isDark) colors.cardBorder.copy(alpha = 0.5f)
+                    else colors.onCard.copy(alpha = 0.08f)
+                    metrics.forEach { label ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(30.dp)
+                                .clip(chipShape)
+                                .background(chipBg)
+                                .border(Dimens.CardBorder, chipBorder, chipShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onCardSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
             if (showProgress) {
                 Spacer(Modifier.height(10.dp))
