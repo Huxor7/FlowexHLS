@@ -18,6 +18,9 @@ import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Circle
+import androidx.compose.material.icons.rounded.ViewStream
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -142,7 +145,7 @@ fun InterfaceDesignPage(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "Material 3 · 字体 · 刷新率 · 动效 · 底栏",
+                        "Material 3 · 缩放 · 字体 · 刷新率 · 动效 · 底栏",
                         fontSize = 12.sp,
                         color = colors.onCardSecondary,
                         maxLines = 1,
@@ -156,10 +159,22 @@ fun InterfaceDesignPage(
             Column(Modifier.staggeredEntrance(1)) {
                 SettingSectionTitle("字体与显示")
                 var liveFontScale by remember(ui.fontScale) { mutableFloatStateOf(ui.fontScale) }
+                var liveUiScale by remember(ui.uiScale) { mutableFloatStateOf(ui.uiScale) }
+                SettingSliderRow(
+                    icon = Icons.Rounded.ZoomIn,
+                    title = "软件界面缩放",
+                    subtitle = "按 1% 步进等比缩放整个软件的图标、间距与文字",
+                    value = liveUiScale,
+                    valueRange = 0.8f..1.3f,
+                    steps = 49,
+                    valueText = "${(liveUiScale * 100).roundToInt()}%",
+                    onValueChange = { liveUiScale = (it * 100).roundToInt() / 100f },
+                    onValueChangeFinished = { vm.setUiScale(liveUiScale) },
+                )
                 SettingSliderRow(
                     icon = Icons.Rounded.TextFields,
-                    title = "字体与显示大小",
-                    subtitle = "按 1% 步进调节全局字号",
+                    title = "字体大小",
+                    subtitle = "单独按 1% 步进调节全局字号",
                     value = liveFontScale,
                     valueRange = 0.85f..1.25f,
                     steps = 39,
@@ -208,7 +223,7 @@ fun InterfaceDesignPage(
                 SettingSliderRow(
                     icon = Icons.Rounded.Layers,
                     title = "按钮背景透明度",
-                    subtitle = "0% 时仅显示图标，不显示浮岛背景与选中圆",
+                    subtitle = "浮岛模式与图标分离模式均生效；0% 时仅显示图标，不显示任何圆形背景",
                     value = liveAlpha,
                     valueRange = 0f..1f,
                     steps = 19,
@@ -227,8 +242,39 @@ fun InterfaceDesignPage(
                             onCheckedChange = vm::setDockSplitIcons,
                         )
                     },
-                    showDivider = false,
+                    showDivider = !ui.dockSplitIcons,
                 )
+                if (ui.dockSplitIcons) {
+                    var liveSize by remember(ui.dockSplitIconSize) {
+                        mutableFloatStateOf(ui.dockSplitIconSize)
+                    }
+                    var liveGap by remember(ui.dockSplitIconGap) {
+                        mutableFloatStateOf(ui.dockSplitIconGap)
+                    }
+                    SettingSliderRow(
+                        icon = Icons.Rounded.Circle,
+                        title = "分离图标大小",
+                        subtitle = "自定义每个圆形图标的直径，图标随尺寸等比缩放",
+                        value = liveSize,
+                        valueRange = 40f..72f,
+                        steps = 16,
+                        valueText = "${liveSize.roundToInt()} dp",
+                        onValueChange = { liveSize = it.roundToInt().toFloat() },
+                        onValueChangeFinished = { vm.setDockSplitIconSize(liveSize) },
+                    )
+                    SettingSliderRow(
+                        icon = Icons.Rounded.ViewStream,
+                        title = "分离图标间隔",
+                        subtitle = "自定义相邻圆形图标之间的透明间距",
+                        value = liveGap,
+                        valueRange = 4f..32f,
+                        steps = 14,
+                        valueText = "${liveGap.roundToInt()} dp",
+                        onValueChange = { liveGap = it.roundToInt().toFloat() },
+                        onValueChangeFinished = { vm.setDockSplitIconGap(liveGap) },
+                        showDivider = false,
+                    )
+                }
             }
         }
 

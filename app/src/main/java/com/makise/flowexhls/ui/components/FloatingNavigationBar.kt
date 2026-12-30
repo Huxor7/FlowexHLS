@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.makise.flowexhls.core.MotionTokens
@@ -70,6 +71,8 @@ fun FloatingNavigationBar(
     modifier: Modifier = Modifier,
     backgroundAlpha: Float = 1f,
     splitIcons: Boolean = false,
+    splitIconSize: Dp = 52.dp,
+    splitIconGap: Dp = 14.dp,
     onDragStateChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalFlowexColors.current
@@ -116,11 +119,11 @@ fun FloatingNavigationBar(
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxWidth()
-                .height(Dimens.FloatingNavHeight)
+                .height(maxOf(Dimens.FloatingNavHeight, splitIconSize + 12.dp))
                 .then(dragModifier),
         ) {
-            val gap = 14.dp
-            val circleSize = indicatorSize
+            val gap = splitIconGap.coerceIn(4.dp, 32.dp)
+            val circleSize = splitIconSize.coerceIn(40.dp, 72.dp)
             val rowWidth = circleSize * itemCount + gap * (itemCount - 1)
             Row(
                 modifier = Modifier
@@ -245,7 +248,7 @@ private fun SplitNavButton(
     val background by animateColorAsState(
         targetValue = when {
             isSelected -> colors.navSelected.copy(alpha = alpha)
-            else -> colors.navContainer.copy(alpha = alpha * 0.75f)
+            else -> colors.navContainer.copy(alpha = alpha * 0.88f)
         },
         animationSpec = MotionTokens.gentle(),
         label = "split_nav_background",
@@ -288,11 +291,12 @@ private fun SplitNavButton(
                 )
             }
         }
+        val iconSize = (buttonSize * 0.46f).coerceIn(20.dp, 30.dp)
         Icon(
             imageVector = item.icon,
             contentDescription = null,
             tint = if (isSelected) colors.onNavSelected else colors.onCardSecondary,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }

@@ -76,7 +76,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val parseError = MutableStateFlow<String?>(null)
     val selectedVariant = MutableStateFlow(0)
     val selectedAudio = MutableStateFlow<Int?>(null)
-    /** 下载文件名（解析后默认取网址给出的名称，可重命名） */
+    /** 下载文件名（解析成功后默认与解析标题完全一致，仅用户手动重命名才覆盖） */
     val fileName = MutableStateFlow<String?>(null)
     /** 下载内容类型：音视频 / 仅视频 / 仅音频 */
     val downloadMode = MutableStateFlow(DownloadMode.BOTH)
@@ -127,6 +127,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val resolved = withContext(Dispatchers.IO) { engine.resolve(target) }
                 if (parseCancelled) return@launch
                 source.value = resolved
+                // 解析成功后默认文件名强制取解析标题内容
                 fileName.value = resolved.title
                 selectedVariant.value = resolved.defaultVariantIndex.coerceAtLeast(0)
                 selectedAudio.value = resolved.defaultAudioIndex
@@ -191,10 +192,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     fileName.value = resolved.title
                     selectedVariant.value = resolved.defaultVariantIndex.coerceAtLeast(0)
                     selectedAudio.value = resolved.defaultAudioIndex
+                    if (previewAfterResolve) {
+                        previewAfterResolve = false
+                        openPreview(resolved)
+                    }
                 }
             } catch (e: CancellationException) {
+                previewAfterResolve = false
                 if (!parseCancelled) parseError.value = "解析已取消"
             } catch (e: Exception) {
+                previewAfterResolve = false
                 sourceIsImported.value = false
                 parseError.value = if (parseCancelled) "已取消解析" else (e.message ?: "导入的 m3u8 解析失败")
             } finally {
@@ -298,6 +305,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         previewRequest.value = null
     }
 
+    /** 外部应用（浏览器嗅探等）跳转进来：填入地址、解析并直接进入预览播放 */
+    fun openExternalUrl(target: String) {
+        setUrl(target)
+        previewAfterResolve = true
+        resolve()
+    }
+
+    /** 外部应用以本地 m3u8 文件跳转进来：解析并直接进入预览播放 */
+    fun openExternalFile(uri: Uri) {
+        url.value = ""
+        previewAfterResolve = true
+        importPlaylist(uri)
+    }
+
     /** 点击历史记录：填入地址并重新解析，回到下载页后可直接继续操作 */
     fun loadHistoryEntry(entry: ParseHistoryEntry) {
         url.value = entry.url
@@ -344,6 +365,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setAnimationSpeed(speed: Float) = viewModelScope.launch { settingsStore.setAnimationSpeed(speed) }
     fun setDockBackgroundAlpha(alpha: Float) = viewModelScope.launch { settingsStore.setDockBackgroundAlpha(alpha) }
     fun setDockSplitIcons(enabled: Boolean) = viewModelScope.launch { settingsStore.setDockSplitIcons(enabled) }
+    fun setDockSplitIconSize(size: Float) = viewModelScope.launch { settingsStore.setDockSplitIconSize(size) }
+    fun setDockSplitIconGap(gap: Float) = viewModelScope.launch { settingsStore.setDockSplitIconGap(gap) }
+    fun setUiScale(scale: Float) = viewModelScope.launch { settingsStore.setUiScale(scale) }
     fun resetUiDesign() = viewModelScope.launch { settingsStore.resetUiDesign() }
 
     fun mergeLocal(video: Uri, audio: Uri, name: String) =

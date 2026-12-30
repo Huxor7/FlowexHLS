@@ -78,7 +78,11 @@ fun FlowexHLSTheme(
         buildFlowexColors(scheme, isDark, isAmoled)
     }
     val density = LocalDensity.current
-    val scaledDensity = Density(density.density, density.fontScale * design.fontScale)
+    val scale = design.uiScale.coerceIn(0.8f, 1.3f)
+    val scaledDensity = Density(
+        density.density * scale,
+        density.fontScale * design.fontScale * scale,
+    )
 
     CompositionLocalProvider(
         LocalFlowexColors provides streamColors,

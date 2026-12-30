@@ -1,4 +1,4 @@
-# FlowexHLS UI 设计规范（1.8.0 起长期生效，2.1.0 补充）
+# FlowexHLS UI 设计规范（1.8.0 起长期生效，2.2.0 补充）
 
 > 本规范自 v1.8.0 起适用于全应用所有页面。后续修改下载页、任务列表页、合并页或新增页面时，必须沿用同一套标准，不再更换样式。
 > 参考 BiliPai 的交互与视觉风格（GPL-3.0，仅设计思路，未复制源码），完全基于原生 Jetpack Compose Material 3 独立实现。
@@ -88,3 +88,11 @@
 - **底栏自定义**（界面设计页）：`dockBackgroundAlpha`（0–100%，0% 仅显示图标）、`dockSplitIcons`（四个独立圆形图标 + 14dp 间隔 + 点击柔和扩散水波纹，水波纹仅在分离模式生效）；底栏支持按住左右滑动实时切页，拖动时切换动画缩短为 170/150ms 以保持丝滑来回。
 - **更新日志**：`Changelog.kt` 改为分组详细日志（`ReleaseSection`），覆盖 v1.0.0–v2.1.0；`ChangelogDialog` 顶部提供版本按钮，点击对应版本才显示该版本详情。
 - **预览播放器**：全屏按钮移至画面右下角并增大至 48dp；新增预估文件大小与实时网速（`AnalyticsListener.onBandwidthEstimate`）；全屏手势步进上限 ±75 秒；新增「边下边播」后台缓存 MP4 并可切换本地播放。
+
+## 11. 2.2.0 补充
+
+- **全局界面缩放**：`UiDesign.uiScale`（80%–130%，1% 步进），在 `FlowexHLSTheme` 中等比缩放 `Density.density` 与 `fontScale`，保留独立字体大小设置。
+- **底栏分离自定义**：`dockSplitIconSize`（40–72dp）、`dockSplitIconGap`（4–32dp）；背景透明度 0–100% 对分离模式与浮岛模式均生效，0% 时完全隐藏圆形背景仅留图标；水波纹仅在分离模式生效。
+- **检查更新弹窗**：居中、宽度约 86% 屏宽（最大 420dp）、30dp 圆角，`scrimColor = Color.Transparent` 保持周边透明且底层设置页可见；检查/最新版/标红新版本/下载进度与速度/安装按钮分态展示。
+- **外部应用跳转**：`activity-alias .PreviewDownloadActivity`（label「预览下载」）承接 http/https 与 content m3u8 的 ACTION_VIEW，直接解析并进入预览播放器。
+- **设置页精简**：更新日志与开源项目利用说明仅保留在「关于」页；设置页新增「检查更新」。

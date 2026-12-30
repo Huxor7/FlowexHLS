@@ -50,6 +50,9 @@ class SettingsStore(private val context: Context) {
                 animationSpeed = p[ANIMATION_SPEED] ?: 1f,
                 dockBackgroundAlpha = (p[DOCK_BG_ALPHA] ?: 1f).coerceIn(0f, 1f),
                 dockSplitIcons = p[DOCK_SPLIT_ICONS] ?: false,
+                dockSplitIconSize = (p[DOCK_SPLIT_ICON_SIZE] ?: 52f).coerceIn(40f, 72f),
+                dockSplitIconGap = (p[DOCK_SPLIT_ICON_GAP] ?: 14f).coerceIn(4f, 32f),
+                uiScale = (p[UI_SCALE] ?: 1f).coerceIn(0.8f, 1.3f),
             ),
         )
     }
@@ -71,6 +74,12 @@ class SettingsStore(private val context: Context) {
     suspend fun setDockBackgroundAlpha(alpha: Float) =
         edit(DOCK_BG_ALPHA, (alpha.coerceIn(0f, 1f) * 100).toInt() / 100f)
     suspend fun setDockSplitIcons(enabled: Boolean) = edit(DOCK_SPLIT_ICONS, enabled)
+    suspend fun setDockSplitIconSize(size: Float) =
+        edit(DOCK_SPLIT_ICON_SIZE, size.coerceIn(40f, 72f))
+    suspend fun setDockSplitIconGap(gap: Float) =
+        edit(DOCK_SPLIT_ICON_GAP, gap.coerceIn(4f, 32f))
+    suspend fun setUiScale(scale: Float) =
+        edit(UI_SCALE, (scale.coerceIn(0.8f, 1.3f) * 100).toInt() / 100f)
     suspend fun resetUiDesign() {
         context.dataStore.edit { p ->
             p.remove(FONT_SCALE)
@@ -79,6 +88,9 @@ class SettingsStore(private val context: Context) {
             p.remove(ANIMATION_SPEED)
             p.remove(DOCK_BG_ALPHA)
             p.remove(DOCK_SPLIT_ICONS)
+            p.remove(DOCK_SPLIT_ICON_SIZE)
+            p.remove(DOCK_SPLIT_ICON_GAP)
+            p.remove(UI_SCALE)
         }
     }
 
@@ -103,5 +115,8 @@ class SettingsStore(private val context: Context) {
         private val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
         private val DOCK_BG_ALPHA = floatPreferencesKey("dock_background_alpha")
         private val DOCK_SPLIT_ICONS = booleanPreferencesKey("dock_split_icons")
+        private val DOCK_SPLIT_ICON_SIZE = floatPreferencesKey("dock_split_icon_size")
+        private val DOCK_SPLIT_ICON_GAP = floatPreferencesKey("dock_split_icon_gap")
+        private val UI_SCALE = floatPreferencesKey("ui_scale")
     }
 }

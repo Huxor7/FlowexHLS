@@ -16,17 +16,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -56,8 +55,7 @@ import com.makise.flowexhls.core.MainViewModel
 import com.makise.flowexhls.core.ThemeMode
 import com.makise.flowexhls.ui.components.AnimatedButton
 import com.makise.flowexhls.ui.components.BottomSelectDialog
-import com.makise.flowexhls.ui.components.ChangelogDialog
-import com.makise.flowexhls.ui.components.OpenSourceDialog
+import com.makise.flowexhls.ui.components.UpdateDialog
 import com.makise.flowexhls.ui.components.SettingItemRow
 import com.makise.flowexhls.ui.components.SettingSectionTitle
 import com.makise.flowexhls.ui.components.SettingSliderRow
@@ -89,8 +87,7 @@ fun SettingsPage(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasAllFiles = vm.repository.hasAllFilesAccess()
     }
-    var showChangelog by remember { mutableStateOf(false) }
-    var showOpenSource by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
 
     // 底部单选弹窗状态：所有枚举项不在主页面铺开
     var themeDialog by remember { mutableStateOf(false) }
@@ -109,15 +106,8 @@ fun SettingsPage(
         }
     }
 
-    if (showChangelog) {
-        ChangelogDialog(
-            currentVersion = BuildConfig.VERSION_NAME,
-            currentCode = BuildConfig.VERSION_CODE,
-            onDismiss = { showChangelog = false },
-        )
-    }
-    if (showOpenSource) {
-        OpenSourceDialog(onDismiss = { showOpenSource = false })
+    if (showUpdate) {
+        UpdateDialog(onDismiss = { showUpdate = false })
     }
 
     val themeLabels = mapOf(
@@ -424,16 +414,11 @@ fun SettingsPage(
             Column(Modifier.staggeredEntrance(4)) {
                 SettingSectionTitle("关于")
                 SettingItemRow(
-                    icon = Icons.AutoMirrored.Rounded.Article,
-                    title = "更新日志",
-                    subtitle = "查看从 v1.0.0 起的全部版本更新记录",
-                    onClick = { showChangelog = true },
-                )
-                SettingItemRow(
-                    icon = Icons.Rounded.Description,
-                    title = "开源项目利用说明",
-                    subtitle = "依赖库、参考来源、许可证与项目主页",
-                    onClick = { showOpenSource = true },
+                    icon = Icons.Rounded.SystemUpdate,
+                    title = "检查更新",
+                    subtitle = "对比 GitHub 最新版本，支持直接下载并安装",
+                    currentValue = "v${BuildConfig.VERSION_NAME}",
+                    onClick = { showUpdate = true },
                 )
                 SettingItemRow(
                     icon = Icons.Rounded.Info,

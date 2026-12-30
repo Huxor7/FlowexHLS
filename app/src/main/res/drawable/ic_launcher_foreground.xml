@@ -4,27 +4,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 陶瓷白主卡：视频帧 -->
+    <!-- 蓝紫色半圆角主块 -->
     <path
-        android:fillColor="#FFFDFEFF"
-        android:pathData="M26,30 C26,26.7 28.7,24 32,24 L60,24 C63.3,24 66,26.7 66,30 L66,58 C66,61.3 63.3,64 60,64 L32,64 C28.7,64 26,61.3 26,58 Z" />
-    <!-- 播放三角 -->
-    <path
-        android:fillColor="#2F57B0"
-        android:pathData="M41,36 L55,44 L41,52 Z" />
-    <!-- 半透明回帖气泡：下载标识 -->
-    <path
-        android:fillColor="#66D9F0FF"
-        android:fillAlpha="0.88"
-        android:strokeColor="#B3FFFFFF"
-        android:strokeWidth="1.6"
-        android:pathData="M46,48 C46,44.7 48.7,42 52,42 L76,42 C79.3,42 82,44.7 82,48 L82,72 C82,75.3 79.3,78 76,78 L52,78 C48.7,78 46,75.3 46,72 Z" />
-    <!-- 弯月内收高光 -->
-    <path
-        android:fillColor="#99FFFFFF"
-        android:pathData="M46,64 C54,64 61,57 61,48 L61,42 C63,45 66,48 66,52 C66,60 60,66 52,66 C49,66 47,65 46,64 Z" />
-    <!-- 下载箭头 -->
+        android:fillColor="#4E5A96"
+        android:pathData="M35,21 L73,21 C80.7,21 87,27.3 87,35 L87,73 C87,80.7 80.7,87 73,87 L35,87 C27.3,87 21,80.7 21,73 L21,35 C21,27.3 27.3,21 35,21 Z" />
+    <!-- 顶部两道斜向白色切口 -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M60.5,50 L63.5,50 L63.5,63 L68,58.5 L70,60.5 L62,68.5 L54,60.5 L56,58.5 L60.5,63 Z" />
+        android:pathData="M33,21 L43,21 L55,48 L45,48 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M57,21 L67,21 L79,48 L69,48 Z" />
 </vector>

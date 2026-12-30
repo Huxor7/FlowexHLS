@@ -71,11 +71,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val vm: MainViewModel = ViewModelProvider(this)[MainViewModel::class.java]
-        intent.data?.toString()?.takeIf { it.contains("m3u8", ignoreCase = true) }?.let(vm::setUrl)
-        intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.let { downloadUrl ->
-            vm.setUrl(downloadUrl)
-            vm.resolve()
-        }
+        handleIncomingIntent(intent, vm)
 
         setContent {
             val settings by vm.settings.collectAsState()
@@ -88,10 +84,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val downloadUrl = intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL) ?: return
         val vm: MainViewModel = ViewModelProvider(this)[MainViewModel::class.java]
-        vm.setUrl(downloadUrl)
-        vm.resolve()
+        handleIncomingIntent(intent, vm)
+    }
+
+    /** 处理其他应用跳转进来的 VIEW 请求：一律直接进入「预览下载」流程 */
+    private fun handleIncomingIntent(intent: Intent, vm: MainViewModel) {
+        val data = intent.data
+        when {
+            data != null && (data.scheme.equals("http", true) || data.scheme.equals("https", true)) ->
+                vm.openExternalUrl(data.toString())
+            data != null && data.scheme.equals("content", true) ->
+                vm.openExternalFile(data)
+            intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.isNotBlank() == true ->
+                vm.openExternalUrl(intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)!!)
+        }
     }
 }
 
@@ -251,6 +258,8 @@ private fun FlowexHLSApp(vm: MainViewModel) {
                         onSelect = { tab = it },
                         backgroundAlpha = settings.ui.dockBackgroundAlpha,
                         splitIcons = settings.ui.dockSplitIcons,
+                        splitIconSize = settings.ui.dockSplitIconSize.dp,
+                        splitIconGap = settings.ui.dockSplitIconGap.dp,
                         onDragStateChange = { dockDragging = it },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

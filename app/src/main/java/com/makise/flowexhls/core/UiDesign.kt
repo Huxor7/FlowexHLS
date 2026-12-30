@@ -19,6 +19,12 @@ data class UiDesign(
     val dockBackgroundAlpha: Float = 1f,
     /** 图标分离：四个独立圆形图标带间隔，间隔区域透明，点击时带水波纹 */
     val dockSplitIcons: Boolean = false,
+    /** 图标分离模式下单个圆形按钮的直径（dp） */
+    val dockSplitIconSize: Float = 52f,
+    /** 图标分离模式下相邻圆形按钮的间隔（dp） */
+    val dockSplitIconGap: Float = 14f,
+    /** 全局界面缩放（0.8–1.3），等比缩放 dp 与 sp */
+    val uiScale: Float = 1f,
 ) {
     val supportedRefreshRates: List<Int>
         get() = listOf(0, 60, 90, 120, 144)
