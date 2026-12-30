@@ -107,8 +107,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         previewRequest.value = null
     }
 
-    /** 解析网络 m3u8 地址（网络请求放到 IO 线程，避免主线程网络异常） */
-    fun resolve() {
+    /**
+     * 解析网络 m3u8 地址（网络请求放到 IO 线程，避免主线程网络异常）
+     *
+     * @param hintTitle 外部应用跳转时带来的页面标题，优先作为解析标题
+     * @param referrer 来源页面地址，标题缺失时尝试读取其 `<title>`
+     */
+    fun resolve(hintTitle: String? = null, referrer: String? = null) {
         val target = url.value.trim()
         if (target.isEmpty()) {
             parseError.value = "请输入 m3u8 地址"
@@ -124,7 +129,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             importedName.value = null
             importedText = null
             try {
-                val resolved = withContext(Dispatchers.IO) { engine.resolve(target) }
+                val resolved = withContext(Dispatchers.IO) { engine.resolve(target, hintTitle, referrer) }
                 if (parseCancelled) return@launch
                 source.value = resolved
                 // 解析成功后默认文件名强制取解析标题内容
@@ -305,11 +310,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         previewRequest.value = null
     }
 
-    /** 外部应用（浏览器嗅探等）跳转进来：填入地址、解析并直接进入预览播放 */
-    fun openExternalUrl(target: String) {
+    /**
+     * 外部应用（浏览器嗅探等）跳转进来：填入地址、解析并直接进入预览播放。
+     *
+     * @param hintTitle 外部带来的页面标题（浏览器标签页标题等）
+     * @param referrer 来源页面地址，用于在标题缺失时读取原网站当前页面的标题
+     */
+    fun openExternalUrl(target: String, hintTitle: String? = null, referrer: String? = null) {
         setUrl(target)
         previewAfterResolve = true
-        resolve()
+        resolve(hintTitle, referrer)
     }
 
     /** 外部应用以本地 m3u8 文件跳转进来：解析并直接进入预览播放 */

@@ -88,17 +88,62 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent, vm)
     }
 
-    /** 处理其他应用跳转进来的 VIEW 请求：一律直接进入「预览下载」流程 */
+    /** 处理其他应用跳转进来的 VIEW / SEND 请求：一律直接进入「预览下载」流程 */
     private fun handleIncomingIntent(intent: Intent, vm: MainViewModel) {
         val data = intent.data
+        val hintTitle = extractTitleHint(intent)
+        val referrer = extractReferrer(intent)
         when {
             data != null && (data.scheme.equals("http", true) || data.scheme.equals("https", true)) ->
-                vm.openExternalUrl(data.toString())
-            data != null && data.scheme.equals("content", true) ->
+                vm.openExternalUrl(data.toString(), hintTitle, referrer)
+            data != null && (data.scheme.equals("content", true) || data.scheme.equals("file", true)) ->
                 vm.openExternalFile(data)
             intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.isNotBlank() == true ->
-                vm.openExternalUrl(intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)!!)
+                vm.openExternalUrl(intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)!!, hintTitle, referrer)
+            intent.action == Intent.ACTION_SEND -> {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                val url = extractUrlFromText(text)
+                if (url != null) {
+                    vm.openExternalUrl(url, hintTitle ?: titleFromText(text, url), referrer)
+                }
+            }
         }
+    }
+
+    /** 外部应用带来的页面标题（浏览器标签页标题、分享标题等） */
+    private fun extractTitleHint(intent: Intent): String? {
+        val extras = runCatching { intent.extras }.getOrNull() ?: return null
+        val candidates = listOfNotNull(
+            extras.get(Intent.EXTRA_TITLE)?.toString(),
+            extras.get("document_title")?.toString(),
+            extras.get("org.chromium.chrome.browser.document_title")?.toString(),
+            extras.get(Intent.EXTRA_SUBJECT)?.toString(),
+            runCatching { intent.clipData?.description?.label?.toString() }.getOrNull(),
+        )
+        return candidates.firstOrNull { isUsableTitle(it) }
+    }
+
+    /** 来源页面地址：标题缺失时用它读取原网站当前页面的标题 */
+    private fun extractReferrer(intent: Intent): String? {
+        val extras = runCatching { intent.extras }.getOrNull() ?: return null
+        val raw = runCatching { extras.get(Intent.EXTRA_REFERRER)?.toString() }.getOrNull() ?: return null
+        return raw.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+    }
+
+    private fun isUsableTitle(raw: String?): Boolean {
+        val value = raw?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        if (value.isEmpty() || value.length > 160) return false
+        if (value.startsWith("http://", true) || value.startsWith("https://", true)) return false
+        if (value.startsWith("//")) return false
+        return true
+    }
+
+    private fun extractUrlFromText(text: String): String? =
+        Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE).find(text)?.value?.trimEnd('.', ',', '。', '，')
+
+    private fun titleFromText(text: String, url: String): String? {
+        val rest = text.replace(url, " ").replace(Regex("\\s+"), " ").trim()
+        return rest.takeIf { isUsableTitle(it) }
     }
 }
 

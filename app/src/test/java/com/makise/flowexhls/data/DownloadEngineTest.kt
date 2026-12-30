@@ -76,6 +76,29 @@ class DownloadEngineTest {
         server.createContext("/html") { ex ->
             respond(ex, "<!DOCTYPE html><html><body>not m3u8</body></html>", "text/html")
         }
+        // 中转跳转页：只有页面标题与内嵌的 m3u8 地址
+        server.createContext("/jump") { ex ->
+            respond(
+                ex,
+                """
+                <!DOCTYPE html><html><head><title>我的世界</title></head>
+                <body><script>var src = "play/real.m3u8?token=abc";</script></body></html>
+                """.trimIndent(),
+                "text/html",
+            )
+        }
+        server.createContext("/play/real.m3u8") { ex ->
+            respond(
+                ex,
+                """
+                #EXTM3U
+                #EXT-X-TARGETDURATION:6
+                #EXTINF:5.0,
+                seg0.ts
+                #EXT-X-ENDLIST
+                """.trimIndent(),
+            )
+        }
         server.start()
     }
 
@@ -103,6 +126,22 @@ class DownloadEngineTest {
     fun htmlResponseGivesReadableError() = runBlocking {
         val error = runCatching { DownloadEngine().resolve("http://127.0.0.1:$port/html") }.exceptionOrNull()
         assertTrue(error?.message?.contains("网页") == true)
+    }
+
+    /** 跳转页：自动穿透到内嵌 m3u8，并使用页面标题作为解析标题 */
+    @Test
+    fun resolvePenetratesJumpPageAndUsesPageTitle() = runBlocking {
+        val resolved = DownloadEngine().resolve("http://127.0.0.1:$port/jump")
+        assertEquals("我的世界", resolved.title)
+        assertEquals("http://127.0.0.1:$port/play/real.m3u8?token=abc", resolved.sourceUrl)
+        assertTrue(resolved.singlePlaylist?.segments?.isNotEmpty() == true)
+    }
+
+    /** 外部带来的标题优先于页面标题 */
+    @Test
+    fun hintTitleWinsOverPageTitle() = runBlocking {
+        val resolved = DownloadEngine().resolve("http://127.0.0.1:$port/jump", hintTitle = "外部标题")
+        assertEquals("外部标题", resolved.title)
     }
 
     @Test

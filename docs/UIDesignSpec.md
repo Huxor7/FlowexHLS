@@ -96,3 +96,10 @@
 - **检查更新弹窗**：居中、宽度约 86% 屏宽（最大 420dp）、30dp 圆角，`scrimColor = Color.Transparent` 保持周边透明且底层设置页可见；检查/最新版/标红新版本/下载进度与速度/安装按钮分态展示。
 - **外部应用跳转**：`activity-alias .PreviewDownloadActivity`（label「预览下载」）承接 http/https 与 content m3u8 的 ACTION_VIEW，直接解析并进入预览播放器。
 - **设置页精简**：更新日志与开源项目利用说明仅保留在「关于」页；设置页新增「检查更新」。
+
+## 12. 2.3.0 补充
+
+- **外部跳转 MIME 适配**：`activity-alias .PreviewDownloadActivity` 拆分为三组过滤器：① 无 MIME 的 http/https；② 带 MIME 的 http/https（`video/*`、HLS 播放列表相关类型）；③ content / file 本地 m3u8。另新增 `ACTION_SEND` + `text/plain` 文本分享入口。Android 规则要求过滤器必须声明 MIME 才能匹配带类型的 Intent，这是此前「预览下载」不出现在系统「打开方式」中的根因。
+- **跳转页穿透**：`DownloadEngine.resolve()` 支持目标为网页时自动提取内嵌 m3u8 地址、meta refresh 与脚本跳转目标继续解析（最多 3 层，每层最多 4 个候选），失败时提示中附带已读取到的页面标题。
+- **原网页标题命名**：解析标题优先级 = 外部 Intent 带来的标题（`EXTRA_TITLE` / `document_title` / `EXTRA_SUBJECT` / `ClipData` 标签）→ 跳转页或播放页的 `<title>`（`og:title` 兜底、HTML 实体解码）→ 地址查询参数中的标题 → 来源页面（`EXTRA_REFERRER`）的 `<title>` → 地址路径名。清洗规则：折叠空白、长度 ≤160、忽略链接与纯文件名。
+- **入口解析**：`MainActivity.handleIncomingIntent()` 统一处理 http/https、content/file、`EXTRA_DOWNLOAD_URL` 与 `ACTION_SEND` 文本（自动分离标题与链接）。

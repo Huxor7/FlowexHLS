@@ -85,7 +85,7 @@ class DownloadEngine(
     private val client: OkHttpClient = defaultClient(),
 ) {
 
-    private data class Fetched(val text: String, val finalUrl: String)
+    private data class Fetched(val text: String, val finalUrl: String, val contentType: String?)
 
     companion object {
         /** 本地导入 m3u8 的占位基准域名，用于识别未解析为绝对地址的相对分片 */
@@ -93,6 +93,12 @@ class DownloadEngine(
 
         /** 播放列表请求的整体超时（含 DNS、连接与读取），避免解析按钮长时间空转 */
         const val PLAYLIST_CALL_TIMEOUT_SECONDS = 25L
+
+        /** 跳转页穿透的最大层数（输入地址 → 中转页 → 真实 m3u8） */
+        const val MAX_RESOLVE_DEPTH = 3
+
+        /** 每一层最多尝试的候选地址数，避免网页里塞满链接时反复请求 */
+        const val MAX_CANDIDATES_PER_DEPTH = 4
 
         const val BROWSER_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -120,10 +126,82 @@ class DownloadEngine(
         runCatching { client.dispatcher.cancelAll() }
     }
 
-    /** 解析网络 m3u8 地址 */
-    suspend fun resolve(url: String): ResolvedSource {
-        val fetched = fetchText(url)
-        return resolveText(fetched.text, fetched.finalUrl, suggestedTitle(fetched.finalUrl), fetched.finalUrl)
+    /**
+     * 解析网络 m3u8 地址。
+     *
+     * @param hintTitle 外部应用跳转时带来的页面标题（例如浏览器标签页标题），优先级最高
+     * @param referrer 来源页面地址；标题缺失时尝试读取该页面的 `<title>`
+     *
+     * 若目标地址返回的是网页（跳转页 / 播放页），会自动提取其中的 m3u8 地址继续解析，
+     * 并把该网页的 `<title>` 作为解析标题。
+     */
+    suspend fun resolve(url: String, hintTitle: String? = null, referrer: String? = null): ResolvedSource {
+        var pageTitle: String? = PageTitleExtractor.clean(hintTitle)
+        var pending = listOf(url.trim())
+        var lastHtml: String? = null
+        var lastError: Exception? = null
+        var depth = 0
+
+        while (pending.isNotEmpty() && depth < MAX_RESOLVE_DEPTH) {
+            depth++
+            val next = LinkedHashSet<String>()
+            for (candidate in pending.take(MAX_CANDIDATES_PER_DEPTH)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val fetched = try {
+                    fetchText(candidate)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                    continue
+                }
+                if (PageTitleExtractor.looksLikePlaylist(fetched.text)) {
+                    val title = pageTitle
+                        ?: PageTitleExtractor.fromUrl(fetched.finalUrl)
+                        ?: suggestTitleFromReferrer(referrer)
+                        ?: suggestedTitle(fetched.finalUrl)
+                    return resolveText(fetched.text, fetched.finalUrl, title, fetched.finalUrl)
+                }
+                if (!PageTitleExtractor.looksLikeHtml(fetched.text, fetched.contentType)) {
+                    // 既不是播放列表也不是网页：交给解析器给出原有错误提示
+                    val title = pageTitle
+                        ?: PageTitleExtractor.fromUrl(fetched.finalUrl)
+                        ?: suggestTitleFromReferrer(referrer)
+                        ?: suggestedTitle(fetched.finalUrl)
+                    return resolveText(fetched.text, fetched.finalUrl, title, fetched.finalUrl)
+                }
+                lastHtml = fetched.text
+                if (pageTitle == null) pageTitle = PageTitleExtractor.fromHtml(fetched.text)
+                next += PageTitleExtractor.findPlaylistUrls(fetched.text, fetched.finalUrl)
+                PageTitleExtractor.findRedirectUrl(fetched.text, fetched.finalUrl)?.let { next += it }
+            }
+            pending = next.toList()
+        }
+
+        if (lastHtml != null) {
+            val title = pageTitle ?: suggestTitleFromReferrer(referrer)
+            throw IOException(
+                "该地址是网页而不是 m3u8 播放列表" +
+                    (title?.let { "（页面标题：$it）" } ?: "") +
+                    "，已尝试自动提取其中的播放列表但未找到可用的 m3u8 链接",
+            )
+        }
+        throw lastError ?: IOException("解析失败，请检查地址或网络")
+    }
+
+    /** 读取来源页面的 `<title>`，失败时静默忽略 */
+    private fun suggestTitleFromReferrer(referrer: String?): String? {
+        val target = referrer?.trim().orEmpty()
+        if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) return null
+        return try {
+            val fetched = fetchText(target)
+            if (PageTitleExtractor.looksLikePlaylist(fetched.text)) null
+            else PageTitleExtractor.fromHtml(fetched.text)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
@@ -631,6 +709,7 @@ class DownloadEngine(
         call.execute().use { response ->
             if (!response.isSuccessful) throw httpError(rawUrl, response.code)
             val finalUrl = response.request.url.toString()
+            val contentType = response.header("Content-Type")
             val bytes = response.body.bytes()
             if (bytes.isEmpty()) throw IOException("服务器返回了空内容")
             var text = String(bytes, Charsets.UTF_8)
@@ -640,7 +719,7 @@ class DownloadEngine(
                     text = gbk
                 }
             }
-            Fetched(text, finalUrl)
+            Fetched(text, finalUrl, contentType)
         }
     }
 
