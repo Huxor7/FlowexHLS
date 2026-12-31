@@ -33,7 +33,7 @@ jobs:
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FlowexHLS-debug
+          name: XixiaM3U8-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -62,8 +62,8 @@ jobs:
       - name: Prepare release assets
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          cp app/build/outputs/apk/debug/app-debug.apk "FlowexHLS-${VERSION}.apk"
-          git archive --format=zip --prefix="FlowexHLS-${VERSION}/" "v${VERSION}" -o "FlowexHLS-${VERSION}-source.zip"
+          cp app/build/outputs/apk/release/app-release.apk "XixiaM3U8-${VERSION}.apk"
+          git archive --format=zip --prefix="XixiaM3U8-${VERSION}/" "v${VERSION}" -o "XixiaM3U8-${VERSION}-source.zip"
 
       - name: Create or update GitHub Release with assets
         env:
@@ -72,10 +72,10 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" \
-              --title "流源析取 $GITHUB_REF_NAME" \
+              --title "析下 M3U8 $GITHUB_REF_NAME" \
               --generate-notes
           fi
           gh release upload "$GITHUB_REF_NAME" \
-            "FlowexHLS-${VERSION}.apk" \
-            "FlowexHLS-${VERSION}-source.zip" \
+            "XixiaM3U8-${VERSION}.apk" \
+            "XixiaM3U8-${VERSION}-source.zip" \
             --clobber

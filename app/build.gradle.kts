@@ -12,18 +12,18 @@ kotlin {
 }
 
 android {
-    namespace = "com.makise.flowexhls"
+    namespace = "com.makise.xixia"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.makise.flowexhls"
+        applicationId = "com.makise.xixia"
         minSdk = 26
         targetSdk = 37
         // 版本规范：每次发布递增 versionCode，并按语义化更新 versionName，
-        // 同时在 app/src/main/java/com/makise/flowexhls/core/Changelog.kt 追加对应版本更新日志。
-        versionCode = 18
-        versionName = "2.4.0"
+        // 同时在 app/src/main/java/com/makise/xixia/core/Changelog.kt 追加对应版本更新日志。
+        versionCode = 19
+        versionName = "3.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 仅打包主流 ABI，控制安装包体积（当前实现为纯 Java，无原生 .so）
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

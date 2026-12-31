@@ -1,4 +1,4 @@
-# FlowexHLS UI 设计规范（1.8.0 起长期生效，2.2.0 补充）
+# XixiaM3U8 UI 设计规范（1.8.0 起长期生效，2.2.0 补充）
 
 > 本规范自 v1.8.0 起适用于全应用所有页面。后续修改下载页、任务列表页、合并页或新增页面时，必须沿用同一套标准，不再更换样式。
 > 参考 BiliPai 的交互与视觉风格（GPL-3.0，仅设计思路，未复制源码），完全基于原生 Jetpack Compose Material 3 独立实现。
@@ -6,7 +6,7 @@
 ## 1. 技术基座
 
 - **组件库**：`androidx.compose.material3.*`（不再使用 Material 2 组件与 miuix-blur / 液态玻璃）。
-- **主题**：`FlowexHLSTheme` 提供原生 M3 `ColorScheme` + `FlowexColors` 语义派生色。
+- **主题**：`XixiaTheme` 提供原生 M3 `ColorScheme` + `XixiaColors` 语义派生色。
 - **配色**：Material You 动态取色（Android 12+ 使用系统 `dynamicLightColorScheme` / `dynamicDarkColorScheme`；更低版本或自定义种子色走 MaterialKolor HCT）；支持浅色、深色、AMOLED 纯黑。
 - **圆角与间距**：圆角在代码层锁定为**半圆角 30dp**（`LOCKED_CORNER_RADIUS_DP = 30` / `LockedSquircleShape`），1.9.0 起不再提供圆角设置；间距由 `Dimens` 全局统一。
 
@@ -69,7 +69,7 @@
 | `CapsuleLoadingBar` | `ui/components/AnimatedComponents.kt` | 中空圆角轨道 + 胶囊实心条加载动画 |
 | `AnimatedTaskCard` / `AnimatedProgressBar` | `ui/components/AnimatedComponents.kt` | 任务卡片与平滑进度条 |
 | `BentoCard` / `SwitchRow` | `ui/components/BentoCard.kt` | 低对比度 M3 卡片与开关行 |
-| `FlowexColors` / `Dimens` / `MotionTokens` | `ui/theme/`, `core/` | 统一配色、尺寸与动效令牌 |
+| `XixiaColors` / `Dimens` / `MotionTokens` | `ui/theme/`, `core/` | 统一配色、尺寸与动效令牌 |
 
 ## 8. 合规边界
 
@@ -91,7 +91,7 @@
 
 ## 11. 2.2.0 补充
 
-- **全局界面缩放**：`UiDesign.uiScale`（80%–130%，1% 步进），在 `FlowexHLSTheme` 中等比缩放 `Density.density` 与 `fontScale`，保留独立字体大小设置。
+- **全局界面缩放**：`UiDesign.uiScale`（80%–130%，1% 步进），在 `XixiaTheme` 中等比缩放 `Density.density` 与 `fontScale`，保留独立字体大小设置。
 - **底栏分离自定义**：`dockSplitIconSize`（40–72dp）、`dockSplitIconGap`（4–32dp）；背景透明度 0–100% 对分离模式与浮岛模式均生效，0% 时完全隐藏圆形背景仅留图标；水波纹仅在分离模式生效。
 - **检查更新弹窗**：居中、宽度约 86% 屏宽（最大 420dp）、30dp 圆角，`scrimColor = Color.Transparent` 保持周边透明且底层设置页可见；检查/最新版/标红新版本/下载进度与速度/安装按钮分态展示。
 - **外部应用跳转**：`activity-alias .PreviewDownloadActivity`（label「预览下载」）承接 http/https 与 content m3u8 的 ACTION_VIEW，直接解析并进入预览播放器。
@@ -119,3 +119,10 @@
 - **历史页搜索**：顶部 30dp 半圆角搜索框，按标题 / 域名实时过滤并显示「匹配 X / Y 条记录」。
 - **设置备份与排障**：「备份与排障」分组沿用统一列表行与底部单选弹窗；诊断信息脱敏后复制，不含链接鉴权参数与本机用户目录。
 - **瘦身与 CI**：release 开启 R8 + 资源压缩（枚举常量名与组件名明确保留），新增 `.github/workflows/ci.yml`。
+
+## 15. 3.0.0 补充
+
+- **品牌与包名**：应用显示名「析下 M3U8」，全称「析下 M3U8 — M3U8 资源解析下载工具」，英文内部名 `XixiaM3U8`，包名 `com.makise.xixia`，GitHub 仓库 `Huxor7/m3u8-parser-downloader`。主题样式改名 `Theme.XixiaM3U8`，语义色板 `XixiaColors` / `LocalXixiaColors`，主题入口 `XixiaTheme`；30dp 半圆角、悬浮底栏与 Material You 动效规范不变。
+- **README 与说明精简**：项目介绍突出「m3u8 解析 / m3u8 下载 / 视频解析下载」关键词，移除设计参考、借鉴与 AI 创作声明，仅保留直接依赖库与许可证说明。
+- **输出目录接管**：公共输出目录由 `FlowexHLS` 改为 `XixiaM3U8`，`LegacyMigration.migrateOutputDir()` 自动把旧版 `FlowexHLS` / `StreamTie` 的成品文件移入新目录；Release 资产命名 `XixiaM3U8-<version>.apk` 与 `-source.zip`。
+- **检查更新**：GitHub Releases API 切至新仓库，User-Agent 与下载文件名同步为 `XixiaM3U8`。

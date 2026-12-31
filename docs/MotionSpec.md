@@ -1,12 +1,12 @@
-# FrameGIF 设计拆解与 FlowexHLS 动效规范
+# FrameGIF 设计拆解与 XixiaM3U8 动效规范
 
 > **注意：自 v1.8.0 起，项目生效的动效规范以 [UIDesignSpec.md](UIDesignSpec.md) 为准**（统一 EaseOutCubic、250–350ms）；本文档仅保留为 FrameGIF 思路分析存档。
 >
 > 本文档分两部分：  
 > 1. 对开源项目 [yuncold/FrameGIF](https://github.com/yuncold/FrameGIF) 的 UI / Compose 动效**思路分析**；  
-> 2. FlowexHLS 1.7.0 起采用的**独立实现规范**（代码已落在项目中）。  
+> 2. XixiaM3U8 1.7.0 起采用的**独立实现规范**（代码已落在项目中）。  
 >
-> **协议提示：** FrameGIF 采用 **GPL-3.0-only**。本文档与 FlowexHLS 代码均未复制其任何源码、资源或注释文字；仅归纳可借鉴的设计思路与交互节奏。FlowexHLS 仍以 MIT 发布，详见根目录 `NOTICE`。
+> **协议提示：** FrameGIF 采用 **GPL-3.0-only**。本文档与 XixiaM3U8 代码均未复制其任何源码、资源或注释文字；仅归纳可借鉴的设计思路与交互节奏。XixiaM3U8 仍以 MIT 发布，详见根目录 `NOTICE`。
 
 ---
 
@@ -114,11 +114,11 @@
 
 ---
 
-## 四、FlowexHLS 独立实现规范（1.7.0）
+## 四、XixiaM3U8 独立实现规范（1.7.0）
 
 ### 1. 主题与间距
 
-- **统一语义色**：`ui/theme/FlowexColors.kt` 的 `FlowexColors` + `LocalFlowexColors`，由 MaterialKolor 的 HCT 方案派生。
+- **统一语义色**：`ui/theme/XixiaColors.kt` 的 `XixiaColors` + `LocalXixiaColors`，由 MaterialKolor 的 HCT 方案派生。
   - 深色：`card = lerp(background, onSurface, 6.5%)`（AMOLED 8.5%），`cardElevated = 11%`，`cardBorder = onSurface @ 8.5%`，不启用阴影。
   - 浅色：`card = lerp(surface, primaryContainer, 12%)`，`cardBorder = outlineVariant @ 50%`，启用 2dp 柔和阴影。
   - 状态色：`accentSoft`（进行中，深色为卡片叠 17% primary，浅色为卡片向 primaryContainer 混合）、`errorSoft`（失败）、`progressTrack`（轨道）。

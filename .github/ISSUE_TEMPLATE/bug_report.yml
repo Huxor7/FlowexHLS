@@ -11,7 +11,7 @@ body:
     id: app-version
     attributes:
       label: 应用版本
-      description: 设置页「关于 流源析取」中可查看，例如 2.0.0 (13)
+      description: 设置页「关于 析下 M3U8」中可查看，例如 2.0.0 (13)
       placeholder: "2.0.0 (13)"
     validations:
       required: true

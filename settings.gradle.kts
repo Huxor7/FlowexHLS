@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FlowexHLS"
+rootProject.name = "XixiaM3U8"
 include(":app")
