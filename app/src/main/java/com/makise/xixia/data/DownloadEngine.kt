@@ -934,12 +934,7 @@ class DownloadEngine(
             .header("User-Agent", BROWSER_UA)
             .header("Accept", "*/*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-        val scheme = baseUrl.scheme
-        val host = baseUrl.host
-        if (host.isNotEmpty() && !host.equals("local.import", true)) {
-            val port = if (baseUrl.port == 443 || baseUrl.port == 80) "" else ":${baseUrl.port}"
-            builder.header("Referer", "$scheme://$host$port/")
-        }
+        com.makise.xixia.core.ActiveRequestHeaders.apply(builder, baseUrl)
         return builder
     }
 

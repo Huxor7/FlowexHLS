@@ -1,5 +1,6 @@
 package com.makise.xixia.data
 
+import com.makise.xixia.core.ActiveRequestHeaders
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -49,14 +50,8 @@ object PreviewSizeEstimator {
         val probeUrl = resolve(baseUrl, segments.first().uri)
         val request = Request.Builder()
             .url(probeUrl)
-            .header("User-Agent", DownloadEngine.BROWSER_UA)
+            .withHeaders(probeUrl)
             .header("Range", "bytes=0-0")
-            .apply {
-                runCatching {
-                    val uri = probeUrl.toHttpUrlOrNull()
-                    if (uri != null) header("Referer", "${uri.scheme}://${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}/")
-                }
-            }
             .build()
         client.newCall(request).execute().use { response ->
             val total = response.header("Content-Range")
@@ -73,18 +68,17 @@ object PreviewSizeEstimator {
     private fun fetchText(client: okhttp3.OkHttpClient, url: String): String? {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", DownloadEngine.BROWSER_UA)
-            .apply {
-                runCatching {
-                    val uri = url.toHttpUrlOrNull()
-                    if (uri != null) header("Referer", "${uri.scheme}://${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}/")
-                }
-            }
+            .withHeaders(url)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             return response.body?.string()
         }
+    }
+
+    private fun Request.Builder.withHeaders(url: String): Request.Builder = apply {
+        header("User-Agent", ActiveRequestHeaders.userAgent())
+        ActiveRequestHeaders.apply(this, runCatching { url.toHttpUrlOrNull() }.getOrNull())
     }
 
     private fun resolve(base: String, ref: String): String =

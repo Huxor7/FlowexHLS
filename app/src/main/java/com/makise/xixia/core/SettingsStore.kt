@@ -24,6 +24,8 @@ data class AppSettings(
     val maxConcurrentTasks: Int = 2,
     val usePublicDir: Boolean = false,
     val externalEntryMode: ExternalEntryMode = ExternalEntryMode.MEDIA_ONLY,
+    /** 自定义请求头 / Cookie / Referer：仅存本机，不随设置备份导出 */
+    val customHeaders: CustomHeaders = CustomHeaders(),
     val ui: UiDesign = UiDesign.DEFAULT,
 )
 
@@ -49,6 +51,7 @@ class SettingsStore(private val context: Context) {
             externalEntryMode = runCatching {
                 ExternalEntryMode.valueOf(p[EXTERNAL_ENTRY_MODE] ?: "MEDIA_ONLY")
             }.getOrDefault(ExternalEntryMode.MEDIA_ONLY),
+            customHeaders = CustomHeaders.fromJson(p[CUSTOM_HEADERS]),
             ui = UiDesign(
                 fontScale = p[FONT_SCALE] ?: 1f,
                 fontChoice = runCatching { FontChoice.valueOf(p[FONT_CHOICE] ?: "SYSTEM") }
@@ -74,6 +77,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setConcurrency(value: Int) = edit(CONCURRENCY, value.coerceIn(1, 32))
     suspend fun setMaxConcurrentTasks(value: Int) = edit(MAX_CONCURRENT_TASKS, value.coerceIn(1, 5))
     suspend fun setExternalEntryMode(mode: ExternalEntryMode) = edit(EXTERNAL_ENTRY_MODE, mode.name)
+    suspend fun setCustomHeaders(headers: CustomHeaders) = edit(CUSTOM_HEADERS, headers.toJson())
 
     suspend fun setFontScale(scale: Float) = edit(FONT_SCALE, (scale.coerceIn(0.85f, 1.25f) * 100).toInt() / 100f)
     suspend fun setFontChoice(choice: FontChoice) = edit(FONT_CHOICE, choice.name)
@@ -105,7 +109,10 @@ class SettingsStore(private val context: Context) {
     /** 从备份恢复全部设置（单次 DataStore 事务，避免中途失败导致半套配置） */
     suspend fun replaceAll(s: AppSettings) {
         context.dataStore.edit { p ->
+            // 设置备份不含鉴权信息，恢复备份时保留本机已有的自定义请求头
+            val existingHeaders = p[CUSTOM_HEADERS]
             p.clear()
+            if (existingHeaders != null) p[CUSTOM_HEADERS] = existingHeaders
             p[THEME_MODE] = s.themeMode.name
             p[SEED_COLOR] = s.seedColor
             p[PALETTE_STYLE] = s.paletteStyle
@@ -143,6 +150,7 @@ class SettingsStore(private val context: Context) {
         private val MAX_CONCURRENT_TASKS = intPreferencesKey("max_concurrent_tasks")
         private val USE_PUBLIC_DIR = booleanPreferencesKey("use_public_dir")
         internal val EXTERNAL_ENTRY_MODE = stringPreferencesKey("external_entry_mode")
+        val CUSTOM_HEADERS = stringPreferencesKey("custom_headers_json")
 
         private val FONT_SCALE = floatPreferencesKey("font_scale")
         private val FONT_CHOICE = stringPreferencesKey("font_choice")

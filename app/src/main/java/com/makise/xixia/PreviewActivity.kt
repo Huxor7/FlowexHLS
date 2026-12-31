@@ -1013,17 +1013,11 @@ private fun createPlayer(
     onError: (String) -> Unit,
 ): ExoPlayer {
     val httpFactory = DefaultHttpDataSource.Factory()
-    httpFactory.setUserAgent(DownloadEngine.BROWSER_UA)
+    httpFactory.setUserAgent(com.makise.xixia.core.ActiveRequestHeaders.userAgent())
     httpFactory.setAllowCrossProtocolRedirects(true)
     httpFactory.setConnectTimeoutMs(15_000)
     httpFactory.setReadTimeoutMs(30_000)
-    runCatching {
-        val uri = URI(url)
-        if (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) {
-            val port = if (uri.port > 0) ":${uri.port}" else ""
-            httpFactory.setDefaultRequestProperties(mapOf("Referer" to "${uri.scheme}://${uri.host}$port/"))
-        }
-    }
+    httpFactory.setDefaultRequestProperties(com.makise.xixia.core.ActiveRequestHeaders.media3Properties(url))
     // DefaultMediaSourceFactory 同时支持 HLS 播放列表与 mp4/m4v/mov/webm 等渐进式文件
     val mediaSource = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))
         .createMediaSource(MediaItem.fromUri(url))

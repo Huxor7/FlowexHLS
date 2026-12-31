@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
@@ -61,11 +62,13 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.makise.xixia.BuildConfig
 import com.makise.xixia.core.DiagnosticLog
 import com.makise.xixia.core.ExternalEntryMode
+import com.makise.xixia.core.CustomHeaders
 import com.makise.xixia.core.MainViewModel
 import com.makise.xixia.core.SettingsBackup
 import com.makise.xixia.core.ThemeMode
 import com.makise.xixia.ui.components.AnimatedButton
 import com.makise.xixia.ui.components.BottomSelectDialog
+import com.makise.xixia.ui.components.RequestHeadersDialog
 import com.makise.xixia.ui.components.UpdateDialog
 import com.makise.xixia.ui.components.SettingItemRow
 import com.makise.xixia.ui.components.SettingSectionTitle
@@ -110,6 +113,7 @@ fun SettingsPage(
     var paletteDialog by remember { mutableStateOf(false) }
     var concurrentDialog by remember { mutableStateOf(false) }
     var entryDialog by remember { mutableStateOf(false) }
+    var headersDialog by remember { mutableStateOf(false) }
     var feedbackDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -244,6 +248,13 @@ fun SettingsPage(
             },
         )
     }
+    if (headersDialog) {
+        RequestHeadersDialog(
+            current = s.customHeaders,
+            onSave = vm::setCustomHeaders,
+            onDismiss = { headersDialog = false },
+        )
+    }
     if (feedbackDialog) {
         BottomSelectDialog(
             title = "反馈问题",
@@ -285,7 +296,7 @@ fun SettingsPage(
                 when (it) {
                     FeedbackAction.COPY -> "包含版本、设备型号与最近日志，已隐藏链接鉴权参数"
                     FeedbackAction.ISSUE -> "打开项目的 Bug 反馈模板"
-                    FeedbackAction.CLEAR -> "仅清除内存中的近期日志，不影响下载记录"
+                    FeedbackAction.CLEAR -> "清除内存日志与本地崩溃记录，不影响下载记录"
                 }
             },
         )
@@ -507,6 +518,13 @@ fun SettingsPage(
                     onClick = { entryDialog = true },
                 )
                 SettingItemRow(
+                    icon = Icons.Rounded.Key,
+                    title = "自定义请求头",
+                    subtitle = "为需要鉴权或防盗链的源站设置 Referer、Cookie 与请求头；仅本机保存，不随设置备份导出",
+                    currentValue = if (s.customHeaders.isEmpty) "未设置" else "已启用",
+                    onClick = { headersDialog = true },
+                )
+                SettingItemRow(
                     title = "后台下载保活",
                     subtitle = "下载运行在前台服务（dataSync）中，持有 WakeLock 并在通知栏显示汇总进度与逐任务取消；切到后台、锁屏时不会被系统暂停。",
                     showDivider = false,
@@ -520,7 +538,7 @@ fun SettingsPage(
                 SettingItemRow(
                     icon = Icons.Rounded.FolderOpen,
                     title = "备份设置",
-                    subtitle = "导出主题、缩放、底栏、并发与目录偏好为 JSON 文件",
+                    subtitle = "导出主题、缩放、底栏、并发与目录偏好为 JSON 文件（Cookie 与自定义请求头不含在内）",
                     onClick = {
                         val file = vm.exportSettings(context)
                         if (file != null) SettingsBackup.share(context, file)

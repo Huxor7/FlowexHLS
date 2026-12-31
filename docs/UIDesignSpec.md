@@ -126,3 +126,10 @@
 - **README 与说明精简**：项目介绍突出「m3u8 解析 / m3u8 下载 / 视频解析下载」关键词，移除设计参考、借鉴与 AI 创作声明，仅保留直接依赖库与许可证说明。
 - **输出目录接管**：公共输出目录由 `FlowexHLS` 改为 `XixiaM3U8`，`LegacyMigration.migrateOutputDir()` 自动把旧版 `FlowexHLS` / `StreamTie` 的成品文件移入新目录；Release 资产实际文件名为 `XixiaM3U8-<version>.apk` 与 `XixiaM3U8-<version>-source.zip`，通过 asset label 在页面显示中文名 `析下M3U8-<version>.apk` / `析下M3U8-<version>-source.zip`（GitHub 资产文件名仅保留 ASCII，中文需用 label）。
 - **检查更新**：GitHub Releases API 切至新仓库，User-Agent 与下载文件名同步为 `XixiaM3U8`。
+
+## 16. 3.1.0 补充
+
+- **自定义请求头弹窗**：`RequestHeadersDialog` 沿用 28dp 顶部圆角 `ModalBottomSheet`、EaseOutCubic 入场、统一输入框配色 `flowexTextFieldColors()` 与 48dp 按钮（140–260dp 宽度）；提供 Referer、Cookie 与「名称: 值」多行请求头编辑，右侧当前值显示「未设置 / 已启用」。仅本机保存，不随设置备份导出，诊断信息脱敏 Cookie 与鉴权头。
+- **请求头统一注入**：`CustomHeaders` / `ActiveRequestHeaders` 为 `DownloadEngine.requestBuilder`、`PreviewSizeEstimator` 与 Media3 `DefaultHttpDataSource` 提供一致的请求头；自定义 Referer 优先于自动 Referer，协议头（Host / Content-Length 等）自动忽略。
+- **本地崩溃记录**：`DiagnosticLog` 在保留内存日志的同时，将未捕获异常脱敏落盘到应用私有 `filesDir/crashes.log`（最多 3 次），并纳入「反馈问题 → 复制脱敏诊断信息」；不联网、不接入第三方统计。
+- **正式发布签名**：release 改用专用 keystore（环境变量注入，不入库；CI 支持 Repository Secrets），3.0.0 及更早版本升级需先导出设置、卸载后重装并导入恢复。

@@ -67,7 +67,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             settingsStore.settings.collect {
                 repository.setMaxConcurrentTasks(it.maxConcurrentTasks)
                 DiagnosticLog.updateSettingsSummary(
-                    "theme=${it.themeMode}, scale=${it.ui.uiScale}, dockSplit=${it.ui.dockSplitIcons}, entry=${it.externalEntryMode}",
+                    "theme=${it.themeMode}, scale=${it.ui.uiScale}, dockSplit=${it.ui.dockSplitIcons}, entry=${it.externalEntryMode}, customHeaders=${!it.customHeaders.isEmpty}",
                 )
             }
         }
@@ -390,6 +390,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setExternalEntryMode(mode: ExternalEntryMode) = viewModelScope.launch {
         settingsStore.setExternalEntryMode(mode)
         ExternalEntryController.apply(appContext, mode)
+    }
+    fun setCustomHeaders(headers: CustomHeaders) = viewModelScope.launch {
+        settingsStore.setCustomHeaders(headers)
     }
 
     fun setFontScale(scale: Float) = viewModelScope.launch { settingsStore.setFontScale(scale) }

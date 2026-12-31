@@ -67,6 +67,26 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prepare release signing (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.XIXIA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.XIXIA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.XIXIA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.XIXIA_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/xixia-release.jks"
+            {
+              echo "XIXIA_KEYSTORE_PATH=$RUNNER_TEMP/xixia-release.jks"
+              echo "XIXIA_STORE_PASSWORD=$STORE_PASSWORD"
+              echo "XIXIA_KEY_ALIAS=$KEY_ALIAS"
+              echo "XIXIA_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Release signing configured from repository secrets"
+          else
+            echo "Release signing secrets not set; falling back to debug signing"
+          fi
+
       - name: Verify R8 release build and build installable APK
         run: ./gradlew assembleRelease assembleDebug --console=plain
 

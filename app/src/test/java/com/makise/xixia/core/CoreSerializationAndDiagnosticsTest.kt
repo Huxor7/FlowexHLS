@@ -1,5 +1,6 @@
 package com.makise.xixia.core
 
+import android.content.Context
 import com.makise.xixia.data.DownloadForegroundService
 import com.makise.xixia.data.DownloadMode
 import com.makise.xixia.data.DownloadRequest
@@ -14,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -118,5 +120,27 @@ class CoreSerializationAndDiagnosticsTest {
         val summary = DownloadForegroundService.summaryText(listOf(a, b))
         assertTrue(summary.contains("2 个下载中"))
         assertTrue(summary.contains("2.9 MB/s"))
+    }
+
+    @Test
+    fun crashLogPersistsLocallyRedactedAndCapsRecords() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        DiagnosticLog.install(context)
+        DiagnosticLog.clear()
+        repeat(5) { i ->
+            DiagnosticLog.persistCrash(
+                "main: crash-$i at https://a.com/v.m3u8?token=secret$i\njava.lang.RuntimeException: boom$i",
+            )
+        }
+        val file = File(context.filesDir, "crashes.log")
+        assertTrue(file.exists())
+        val text = file.readText()
+        assertFalse(text.contains("secret"))
+        assertFalse(text.contains("crash-0"))
+        assertTrue(text.contains("crash-4"))
+        assertEquals(3, text.split("=== ").filter { it.isNotBlank() }.size)
+        assertTrue(DiagnosticLog.snapshot(context, AppSettings()).contains("最近崩溃"))
+        DiagnosticLog.clear()
+        assertFalse(file.exists())
     }
 }

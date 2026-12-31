@@ -22,8 +22,8 @@ android {
         targetSdk = 37
         // 版本规范：每次发布递增 versionCode，并按语义化更新 versionName，
         // 同时在 app/src/main/java/com/makise/xixia/core/Changelog.kt 追加对应版本更新日志。
-        versionCode = 19
-        versionName = "3.0.0"
+        versionCode = 20
+        versionName = "3.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 仅打包主流 ABI，控制安装包体积（当前实现为纯 Java，无原生 .so）
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -34,14 +34,37 @@ android {
         buildConfig = true
     }
 
+    // 正式发布签名：仅从环境变量读取，密钥与密码绝不入库；
+    // 未配置时回退 debug 签名，保证 CI 或本地快速构建仍可产出可安装 APK。
+    val releaseKeystore = System.getenv("XIXIA_KEYSTORE_PATH")
+    val releaseStorePass = System.getenv("XIXIA_STORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("XIXIA_KEY_ALIAS")
+    val releaseKeyPass = System.getenv("XIXIA_KEY_PASSWORD")
+    val hasReleaseSigning = !releaseKeystore.isNullOrBlank() && !releaseStorePass.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() && !releaseKeyPass.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystore!!)
+                storePassword = releaseStorePass
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPass
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             // 开启 R8 代码压缩 + 资源压缩：自动剔除 material-icons-extended 中未引用的图标类，显著降低包体积
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // 沿用 debug 签名证书：与历史发布的 APK 签名一致，可直接覆盖安装升级（release 构建产物仍为混淆瘦身版）
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release")
+            else signingConfigs.getByName("debug")
         }
     }
 

@@ -28,6 +28,30 @@ data class Release(
 
 val CHANGELOG: List<Release> = listOf(
     Release(
+        version = "3.1.0",
+        code = 20,
+        date = "2027-01-01",
+        title = "正式发布签名、自定义请求头与本地崩溃记录",
+        tag = "功能更新",
+        sections = listOf(
+            ReleaseSection("正式签名与升级", listOf(
+                "release 构建切换为专用正式签名证书（CN=Xixia M3U8），不再沿用 Android 公开 debug 证书，避免被同签名包冒充更新",
+                "因签名变更，3.1.0 无法直接覆盖安装 3.0.0 及更早版本：请先在原版「设置 → 备份设置」导出 JSON，再卸载旧版、安装 3.1.0 后导入恢复",
+                "公共「下载 / XixiaM3U8」目录中的已下载成品文件不受卸载影响；应用私有解析历史与下载历史无法跨签名迁移",
+            )),
+            ReleaseSection("新功能", listOf(
+                "「设置 → 自定义请求头」：可为需要登录态、鉴权 token 或防盗链的源站设置 Referer、Cookie 与任意请求头（每行「名称: 值」），解析、下载、断点续传与预览播放统一生效",
+                "自定义 Referer 优先于自动生成的源站 Referer；留空时维持原有自动 Referer 行为；支持在额外请求头中覆盖 User-Agent",
+                "自定义请求头仅保存在本机，不随设置备份导出；诊断信息自动脱敏 Cookie、Bearer 与鉴权头",
+                "本地崩溃记录：未捕获异常脱敏后保存到应用私有目录（最多保留最近 3 次），重启后可在「反馈问题 → 复制脱敏诊断信息」中一并复制，不联网、不上传",
+            )),
+            ReleaseSection("工程", listOf(
+                "新增 6 项单元测试（请求头解析与过滤、注入、脱敏、本地崩溃落盘与裁剪），累计 57 项全部通过",
+                "CI 支持通过 Repository Secrets 配置正式签名，未配置时自动回退以便快速构建",
+            )),
+        ),
+    ),
+    Release(
         version = "3.0.0",
         code = 19,
         date = "2027-01-01",

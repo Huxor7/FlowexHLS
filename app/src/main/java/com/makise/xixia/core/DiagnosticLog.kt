@@ -3,34 +3,57 @@ package com.makise.xixia.core
 import android.content.Context
 import android.os.Build
 import com.makise.xixia.BuildConfig
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
- * 本地诊断日志：只保存在内存中（最多 300 行），不落盘、不联网、不含个人信息。
- * 用户可在「设置 → 反馈问题」中复制脱敏后的诊断摘要，用于 Issue 排障。
+ * 本地诊断日志：常规日志只保存在内存中（最多 300 行）；未捕获崩溃额外脱敏落盘
+ * （最多保留最近 3 次，应用私有目录），避免进程退出后丢失崩溃堆栈。
+ * 全部内容不联网、不上传，用户可在「设置 → 反馈问题」中复制脱敏摘要用于 Issue 排障。
  */
 object DiagnosticLog {
 
     private const val MAX_LINES = 300
+    private const val CRASH_FILE = "crashes.log"
+    private const val MAX_CRASH_RECORDS = 3
     private val lines = ConcurrentLinkedQueue<String>()
     private val timeFormat = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
     private var installed = false
+    private var appContext: Context? = null
 
     @Volatile
     private var lastSettingsSummary = ""
 
     fun install(context: Context) {
+        appContext = context.applicationContext
         if (installed) return
         installed = true
         val original = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            error("crash", "${thread.name}: ${error.message}\n${error.stackTraceToString().take(3000)}")
+            val stack = "${thread.name}: ${error.message}\n${error.stackTraceToString().take(3000)}"
+            error("crash", stack)
+            persistCrash(stack)
             original?.uncaughtException(thread, error)
         }
         log("app", "started ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) on ${Build.VERSION.RELEASE}")
+    }
+
+    private fun crashFile(): File? = appContext?.let { File(it.filesDir, CRASH_FILE) }
+
+    /** 脱敏后写入本地崩溃文件，仅保留最近 MAX_CRASH_RECORDS 次 */
+    internal fun persistCrash(stack: String) {
+        runCatching {
+            val file = crashFile() ?: return
+            val block = "=== ${timeFormat.format(Date())} ===\n${redact(stack).trim()}\n"
+            val existing = if (file.exists()) file.readText() else ""
+            val blocks = (block + "\n" + existing)
+                .split(Regex("(?=^=== )", RegexOption.MULTILINE))
+                .filter { it.isNotBlank() }
+            file.writeText(blocks.take(MAX_CRASH_RECORDS).joinToString("\n"))
+        }
     }
 
     fun updateSettingsSummary(summary: String) {
@@ -55,11 +78,19 @@ object DiagnosticLog {
         appendLine("同时下载数: ${settings?.maxConcurrentTasks ?: 2} · 并发分片: ${settings?.concurrency ?: 4}")
         appendLine("输出目录类型: ${if (settings?.usePublicDir == true) "公共下载目录" else "应用私有目录"}")
         if (lastSettingsSummary.isNotBlank()) appendLine("设置摘要: $lastSettingsSummary")
+        val crashes = runCatching { crashFile()?.takeIf { it.exists() }?.readText() }.getOrNull()
+        if (!crashes.isNullOrBlank()) {
+            appendLine("--- 最近崩溃（本地记录，最多 3 次）---")
+            appendLine(redact(crashes).trim())
+        }
         appendLine("--- 最近日志（最多 120 行）---")
         lines.toList().takeLast(120).forEach(::appendLine)
     }
 
-    fun clear() = lines.clear()
+    fun clear() {
+        lines.clear()
+        runCatching { crashFile()?.delete() }
+    }
 
     /**
      * 脱敏：移除 URL 中常见的鉴权参数、Bearer Token 与本机用户目录名。
@@ -72,6 +103,9 @@ object DiagnosticLog {
             .replace(out, "$1[已隐藏]")
         // Bearer / Basic 认证头
         out = Regex("(?i)(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+").replace(out, "$1 [已隐藏]")
+        // Cookie 与自定义鉴权请求头
+        out = Regex("(?i)((?:Cookie|Authorization|X-[A-Za-z0-9-]*(?:Token|Auth|Key|Secret))\\s*[:=]\\s*)[^\\s,;\"']+")
+            .replace(out, "$1[已隐藏]")
         // 本机用户目录（/storage/emulated/0/... 保留，/Users/<name>/ 归一化）
         out = Regex("/Users/[^/\\s]+/").replace(out, "/Users/[用户]/")
         out = Regex("/home/[^/\\s]+/").replace(out, "/home/[用户]/")
