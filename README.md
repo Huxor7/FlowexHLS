@@ -10,7 +10,7 @@
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose%20Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 
-[功能特性](#-功能特性) · [技术说明](#-技术说明) · [下载安装](#-下载安装) · [从源码构建](#-从源码构建) · [许可证与免责声明](#-许可证与免责声明) · [问题反馈](#-问题反馈)
+[界面预览](#-界面预览) · [功能特性](#-功能特性) · [技术说明](#-技术说明) · [下载安装](#-下载安装) · [从源码构建](#-从源码构建) · [许可证与免责声明](#-许可证与免责声明) · [问题反馈](#-问题反馈)
 
 </div>
 
@@ -23,6 +23,18 @@
 支持 Master / Media 播放列表、TS / fMP4、AES-128 加密、`EXT-X-BYTERANGE` 与独立音轨；通过 **Media3 Extractor + Mp4Muxer 纯 Java 封装**输出 MP4 / M4A，不依赖原生 FFmpeg 库，安装包更小，也避免 16 KB 页大小设备的原生库兼容问题。
 
 免费开源、无账号、无广告、无统计 SDK，解析与下载全部在设备本地完成。
+
+## 📱 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/home-dark.jpg" width="230" alt="首页 · 深色">
+  <img src="docs/screenshots/home-light.jpg" width="230" alt="首页 · 浅色">
+  <img src="docs/screenshots/merge.jpg" width="230" alt="音视频合并">
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.jpg" width="230" alt="设置">
+  <img src="docs/screenshots/about.jpg" width="230" alt="关于">
+</p>
 
 ---
 
