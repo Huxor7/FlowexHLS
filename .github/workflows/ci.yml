@@ -62,8 +62,8 @@ jobs:
       - name: Prepare release assets
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          cp app/build/outputs/apk/release/app-release.apk "XixiaM3U8-${VERSION}.apk"
-          git archive --format=zip --prefix="XixiaM3U8-${VERSION}/" "v${VERSION}" -o "XixiaM3U8-${VERSION}-source.zip"
+          cp app/build/outputs/apk/release/app-release.apk "析下M3U8-${VERSION}.apk"
+          git archive --format=zip --prefix="XixiaM3U8-${VERSION}/" "v${VERSION}" -o "析下M3U8-${VERSION}-source.zip"
 
       - name: Create or update GitHub Release with assets
         env:
@@ -76,6 +76,6 @@ jobs:
               --generate-notes
           fi
           gh release upload "$GITHUB_REF_NAME" \
-            "XixiaM3U8-${VERSION}.apk" \
-            "XixiaM3U8-${VERSION}-source.zip" \
+            "析下M3U8-${VERSION}.apk" \
+            "析下M3U8-${VERSION}-source.zip" \
             --clobber

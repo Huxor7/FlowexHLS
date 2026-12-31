@@ -91,7 +91,7 @@
 
 👉 **[Releases · m3u8-parser-downloader](https://github.com/Huxor7/m3u8-parser-downloader/releases/latest)**
 
-安装包名为 `XixiaM3U8-<版本>.apk`（R8 瘦身版，约 3 MB）。安装后授予通知权限；如需保存到公共「下载 / XixiaM3U8」目录，请开启「所有文件访问权限」，否则默认使用应用私有目录。
+安装包名为 `析下M3U8-<版本>.apk`（R8 瘦身版，约 3 MB）。安装后授予通知权限；如需保存到公共「下载 / XixiaM3U8」目录，请开启「所有文件访问权限」，否则默认使用应用私有目录。
 
 > **从 2.x 升级**：3.0.0 使用全新包名，系统会作为新应用安装，不会覆盖旧版。公共目录中旧版「FlowexHLS」「StreamTie」的已下载文件会自动接管到「XixiaM3U8」；旧版的私有设置与解析 / 下载历史受 Android 沙箱限制无法自动读取，可先在旧版「设置 → 备份与排障」导出 JSON，再在新版导入恢复。
 

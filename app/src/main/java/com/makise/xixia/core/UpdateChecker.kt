@@ -39,7 +39,7 @@ object UpdateChecker {
         .followRedirects(true)
         .build()
 
-    /** 拉取最新 Release 信息；优先匹配 XixiaM3U8-<version>.apk 资产 */
+    /** 拉取最新 Release 信息；优先匹配 析下M3U8-<version>.apk 资产 */
     suspend fun fetchLatest(): LatestRelease = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(LATEST_RELEASE_API)
@@ -111,8 +111,8 @@ object UpdateChecker {
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: context.filesDir
         if (!dir.exists()) dir.mkdirs()
-        val target = File(dir, "XixiaM3U8-$version.apk")
-        val tmp = File(dir, "XixiaM3U8-$version.apk.part")
+        val target = File(dir, "析下M3U8-$version.apk")
+        val tmp = File(dir, "析下M3U8-$version.apk.part")
         if (target.exists()) target.delete()
         if (tmp.exists()) tmp.delete()
 

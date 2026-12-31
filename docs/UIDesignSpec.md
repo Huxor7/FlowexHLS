@@ -124,5 +124,5 @@
 
 - **品牌与包名**：应用显示名「析下 M3U8」，全称「析下 M3U8 — M3U8 资源解析下载工具」，英文内部名 `XixiaM3U8`，包名 `com.makise.xixia`，GitHub 仓库 `Huxor7/m3u8-parser-downloader`。主题样式改名 `Theme.XixiaM3U8`，语义色板 `XixiaColors` / `LocalXixiaColors`，主题入口 `XixiaTheme`；30dp 半圆角、悬浮底栏与 Material You 动效规范不变。
 - **README 与说明精简**：项目介绍突出「m3u8 解析 / m3u8 下载 / 视频解析下载」关键词，移除设计参考、借鉴与 AI 创作声明，仅保留直接依赖库与许可证说明。
-- **输出目录接管**：公共输出目录由 `FlowexHLS` 改为 `XixiaM3U8`，`LegacyMigration.migrateOutputDir()` 自动把旧版 `FlowexHLS` / `StreamTie` 的成品文件移入新目录；Release 资产命名 `XixiaM3U8-<version>.apk` 与 `-source.zip`。
+- **输出目录接管**：公共输出目录由 `FlowexHLS` 改为 `XixiaM3U8`，`LegacyMigration.migrateOutputDir()` 自动把旧版 `FlowexHLS` / `StreamTie` 的成品文件移入新目录；Release 资产命名 `析下M3U8-<version>.apk` 与 `析下M3U8-<version>-source.zip`。
 - **检查更新**：GitHub Releases API 切至新仓库，User-Agent 与下载文件名同步为 `XixiaM3U8`。
