@@ -22,6 +22,8 @@ data class PersistedTask(
     val outputPath: String?,
     val isMp4: Boolean,
     val createdAt: Long,
+    /** 原始下载请求 JSON，用于重启后「继续下载」 */
+    val requestJson: String? = null,
 )
 
 /** 下载任务历史存储：每次任务状态变化后整表覆盖写入，最多保留 200 条。 */
@@ -46,7 +48,8 @@ class TaskHistoryStore(private val context: Context) {
                     .put("total", task.total)
                     .put("output", task.outputPath ?: "")
                     .put("isMp4", task.isMp4)
-                    .put("createdAt", task.createdAt),
+                    .put("createdAt", task.createdAt)
+                    .put("request", task.requestJson ?: ""),
             )
         }
         runCatching { context.taskHistoryDataStore.edit { it[ENTRIES] = array.toString() } }
@@ -70,6 +73,7 @@ class TaskHistoryStore(private val context: Context) {
                 outputPath = obj.optString("output").takeIf { it.isNotBlank() },
                 isMp4 = obj.optBoolean("isMp4", false),
                 createdAt = obj.optLong("createdAt", 0L),
+                requestJson = obj.optString("request").takeIf { it.isNotBlank() },
             )
         }
         return result

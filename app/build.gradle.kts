@@ -22,8 +22,8 @@ android {
         targetSdk = 37
         // 版本规范：每次发布递增 versionCode，并按语义化更新 versionName，
         // 同时在 app/src/main/java/com/makise/flowexhls/core/Changelog.kt 追加对应版本更新日志。
-        versionCode = 17
-        versionName = "2.3.1"
+        versionCode = 18
+        versionName = "2.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 仅打包主流 ABI，控制安装包体积（当前实现为纯 Java，无原生 .so）
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -36,7 +36,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 开启 R8 代码压缩 + 资源压缩：自动剔除 material-icons-extended 中未引用的图标类，显著降低包体积
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -67,7 +69,7 @@ android {
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
-    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.foundation)
     implementation(libs.compose.animation)
     implementation(libs.compose.material.icons.core)

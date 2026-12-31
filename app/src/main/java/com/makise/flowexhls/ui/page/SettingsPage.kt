@@ -2,7 +2,12 @@ package com.makise.flowexhls.ui.page
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +26,9 @@ import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Speed
@@ -37,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +59,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.makise.flowexhls.BuildConfig
+import com.makise.flowexhls.core.DiagnosticLog
+import com.makise.flowexhls.core.ExternalEntryMode
 import com.makise.flowexhls.core.MainViewModel
+import com.makise.flowexhls.core.SettingsBackup
 import com.makise.flowexhls.core.ThemeMode
 import com.makise.flowexhls.ui.components.AnimatedButton
 import com.makise.flowexhls.ui.components.BottomSelectDialog
@@ -64,9 +75,12 @@ import com.makise.flowexhls.ui.theme.Dimens
 import com.makise.flowexhls.ui.theme.LocalFlowexColors
 import com.makise.flowexhls.ui.theme.PaletteStyles
 import com.makise.flowexhls.ui.theme.SeedColors
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class ColorSource { WALLPAPER, CUSTOM }
+
+private enum class FeedbackAction { COPY, ISSUE, CLEAR }
 
 private data class SeedOption(val name: String, val color: Color)
 
@@ -95,6 +109,21 @@ fun SettingsPage(
     var seedDialog by remember { mutableStateOf(false) }
     var paletteDialog by remember { mutableStateOf(false) }
     var concurrentDialog by remember { mutableStateOf(false) }
+    var entryDialog by remember { mutableStateOf(false) }
+    var feedbackDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = runCatching { vm.restoreSettings(uri) }.getOrDefault(false)
+            Toast.makeText(
+                context,
+                if (ok) "设置已恢复并生效" else "无法读取该备份文件，请选择本应用导出的 JSON",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
 
     val cacheFreed by vm.cacheClearedEvent.collectAsState()
     LaunchedEffect(cacheFreed) {
@@ -191,6 +220,74 @@ fun SettingsPage(
             onDismiss = { paletteDialog = false },
             optionLabel = { it.second },
             optionSubtitle = { it.first },
+        )
+    }
+    val entryLabels = mapOf(
+        ExternalEntryMode.MEDIA_ONLY to "仅视频与 m3u8（推荐）",
+        ExternalEntryMode.ALL to "全部链接",
+        ExternalEntryMode.OFF to "关闭",
+    )
+    if (entryDialog) {
+        BottomSelectDialog(
+            title = "外部跳转范围",
+            options = ExternalEntryMode.entries.toList(),
+            selected = s.externalEntryMode,
+            onSelect = vm::setExternalEntryMode,
+            onDismiss = { entryDialog = false },
+            optionLabel = { entryLabels[it] ?: it.name },
+            optionSubtitle = {
+                when (it) {
+                    ExternalEntryMode.MEDIA_ONLY -> "仅在视频 / 音频 / m3u8 与文本分享时出现「预览下载」"
+                    ExternalEntryMode.ALL -> "任意网页链接也会出现「预览下载」，适合抓取嗅探不到的中转链"
+                    ExternalEntryMode.OFF -> "不在任何系统「打开方式」中显示本应用"
+                }
+            },
+        )
+    }
+    if (feedbackDialog) {
+        BottomSelectDialog(
+            title = "反馈问题",
+            options = FeedbackAction.entries.toList(),
+            selected = FeedbackAction.COPY,
+            onSelect = { action ->
+                when (action) {
+                    FeedbackAction.COPY -> {
+                        val text = vm.diagnosticSnapshot()
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("流源析取诊断信息", text))
+                        Toast.makeText(context, "已复制脱敏诊断信息，可粘贴到 Issue 中", Toast.LENGTH_SHORT).show()
+                    }
+                    FeedbackAction.ISSUE -> runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://github.com/Huxor7/FlowexHLS/issues/new?template=bug_report.yml"),
+                            ),
+                        )
+                    }.onFailure {
+                        Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                    }
+                    FeedbackAction.CLEAR -> {
+                        DiagnosticLog.clear()
+                        Toast.makeText(context, "已清空本地诊断日志", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { feedbackDialog = false },
+            optionLabel = {
+                when (it) {
+                    FeedbackAction.COPY -> "复制脱敏诊断信息"
+                    FeedbackAction.ISSUE -> "前往 GitHub 提交 Issue"
+                    FeedbackAction.CLEAR -> "清空本地诊断日志"
+                }
+            },
+            optionSubtitle = {
+                when (it) {
+                    FeedbackAction.COPY -> "包含版本、设备型号与最近日志，已隐藏链接鉴权参数"
+                    FeedbackAction.ISSUE -> "打开项目的 Bug 反馈模板"
+                    FeedbackAction.CLEAR -> "仅清除内存中的近期日志，不影响下载记录"
+                }
+            },
         )
     }
 
@@ -403,8 +500,44 @@ fun SettingsPage(
                     },
                 )
                 SettingItemRow(
+                    icon = Icons.Rounded.Link,
+                    title = "外部跳转范围",
+                    subtitle = "控制系统「打开方式」中是否出现「预览下载」，避免普通网页链接误弹本应用",
+                    currentValue = entryLabels[s.externalEntryMode],
+                    onClick = { entryDialog = true },
+                )
+                SettingItemRow(
                     title = "后台下载保活",
-                    subtitle = "下载运行在前台服务（dataSync）中，持有 WakeLock 并在通知栏显示实时进度与取消按钮；切到后台、锁屏时不会被系统暂停。",
+                    subtitle = "下载运行在前台服务（dataSync）中，持有 WakeLock 并在通知栏显示汇总进度与逐任务取消；切到后台、锁屏时不会被系统暂停。",
+                    showDivider = false,
+                )
+            }
+        }
+
+        item(key = "settings-maintenance") {
+            Column(Modifier.staggeredEntrance(4)) {
+                SettingSectionTitle("备份与排障")
+                SettingItemRow(
+                    icon = Icons.Rounded.FolderOpen,
+                    title = "备份设置",
+                    subtitle = "导出主题、缩放、底栏、并发与目录偏好为 JSON 文件",
+                    onClick = {
+                        val file = vm.exportSettings(context)
+                        if (file != null) SettingsBackup.share(context, file)
+                        else Toast.makeText(context, "备份失败", Toast.LENGTH_SHORT).show()
+                    },
+                )
+                SettingItemRow(
+                    icon = Icons.Rounded.Download,
+                    title = "恢复设置",
+                    subtitle = "从之前导出的 JSON 备份一键还原全部设置",
+                    onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                )
+                SettingItemRow(
+                    icon = Icons.Rounded.BugReport,
+                    title = "反馈问题",
+                    subtitle = "复制脱敏诊断信息或前往 GitHub 提交 Issue",
+                    onClick = { feedbackDialog = true },
                     showDivider = false,
                 )
             }

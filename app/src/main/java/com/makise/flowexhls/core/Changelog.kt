@@ -28,6 +28,40 @@ data class Release(
 
 val CHANGELOG: List<Release> = listOf(
     Release(
+        version = "2.4.0",
+        code = 18,
+        date = "2027-01-01",
+        title = "全链路闭环重构：直接视频下载、断点续传、播放器增强与极致瘦身",
+        tag = "功能更新",
+        sections = listOf(
+            ReleaseSection("新功能", listOf(
+                "支持直接视频文件下载（mp4 / m4v / mov / webm）：Range 0-0 探测识别目标，单文件流式写入，支持断点续传、实时字节进度与网速、预览播放、自定义文件名并自动进入下载历史",
+                "中断任务「继续下载」：持久化完整下载请求参数（含直链、清晰度、音轨与直播标记），应用重启或失败/取消的任务卡片新增「继续下载」按钮；若源地址过期会明确提示重新解析",
+                "任务页总览条：顶部实时显示「进行中 N 个 · 总速度」与「全部取消」「清理已完成」批量操作",
+                "预览播放器全面增强：支持画中画（PiP）、退到后台音频保活播放、全屏左半屏上下滑调亮度 / 右半屏上下滑调音量（与 ±75 秒水平快进共存）、0.5×–2× 六档播放速度；播放内核改为 DefaultMediaSourceFactory，HLS 与渐进式视频统一支持",
+                "外部跳转范围三档开关：全部链接 / 仅视频、音频与 m3u8（默认）/ 关闭，通过 activity-alias 启用状态动态切换，避免普通网页链接误弹「预览下载」",
+                "设置备份与恢复：一键导出/导入 JSON（主题、缩放、底栏、并发、目录偏好与外部跳转范围），换机无需逐项重调",
+                "解析历史页搜索：按标题或域名实时过滤，并显示匹配数量",
+                "本地诊断日志与「反馈问题」：设置页可复制脱敏诊断信息（自动隐藏链接鉴权参数与本机用户目录）或前往 GitHub 提交 Issue",
+            )),
+            ReleaseSection("优化", listOf(
+                "多任务通知重构：前台汇总通知显示任务数、平均进度与总速度，多任务并发时另发逐任务通知，每条通知的「取消」精确绑定到具体任务，不再互相覆盖或误取消",
+                "下载临时工作目录由 cacheDir 迁移至 filesDir（旧缓存自动迁移），系统清理缓存不再丢失断点分片与续传进度；输出目录只保留成品文件",
+                "开启 R8 代码压缩与资源压缩，自动剔除 material-icons-extended 中 2000+ 未引用图标类，安装包体积由约 24 MB 降至约 3 MB",
+                "新增 GitHub Actions：push / PR 自动运行单元测试与构建，Tag 自动验证 R8 并附上 APK 与源码包",
+            )),
+            ReleaseSection("修复", listOf(
+                "直播 / 未结束的 m3u8 播放列表（缺少 #EXT-X-ENDLIST）在解析阶段识别并在解析卡片、任务结果中明确标注「仅能保存当前可见片段」，避免误把直播窗口当成完整视频",
+                "修复浏览器以 video/* 打开无扩展名直链时无法识别为视频文件的问题（依据 Content-Type 判定，不读取视频正文到内存）",
+                "修复多任务并发时通知进度相互覆盖、通知栏取消按钮错误调用 cancelActive() 的问题",
+            )),
+            ReleaseSection("核心改造", listOf(
+                "Progress 新增 measure（分片 / 字节）以统一 m3u8 分片与直接文件进度展示；新增 DownloadRequestSerializer 与 SettingsBackup 负责请求与设置的可靠持久化",
+                "新增 DirectMediaDetector、PreviewPlaybackService、ExternalEntryController、DiagnosticLog 等模块；保留 m3u8 解析、AES-128、并发下载、断点续传、Media3 MP4 封装等全部既有核心能力",
+            )),
+        ),
+    ),
+    Release(
         version = "2.3.1",
         code = 17,
         date = "2026-12-31",

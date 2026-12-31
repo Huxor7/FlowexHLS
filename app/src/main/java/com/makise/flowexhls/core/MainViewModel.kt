@@ -1,6 +1,7 @@
 package com.makise.flowexhls.core
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -29,6 +30,7 @@ data class PreviewState(
     val url: String,
     val title: String,
     val isLocalPlaylist: Boolean = false,
+    val isDirectVideo: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -60,9 +62,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .forEach { historyStore.markDownloaded(it.url) }
             }
         }
-        // 同时下载数随设置实时生效
+        // 同时下载数随设置实时生效，并同步诊断摘要
         viewModelScope.launch {
-            settingsStore.settings.collect { repository.setMaxConcurrentTasks(it.maxConcurrentTasks) }
+            settingsStore.settings.collect {
+                repository.setMaxConcurrentTasks(it.maxConcurrentTasks)
+                DiagnosticLog.updateSettingsSummary(
+                    "theme=${it.themeMode}, scale=${it.ui.uiScale}, dockSplit=${it.ui.dockSplitIcons}, entry=${it.externalEntryMode}",
+                )
+            }
         }
         // 启动时按当前设置恢复下载历史（含公共下载目录）
         viewModelScope.launch {
@@ -116,7 +123,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resolve(hintTitle: String? = null, referrer: String? = null) {
         val target = url.value.trim()
         if (target.isEmpty()) {
-            parseError.value = "请输入 m3u8 地址"
+            parseError.value = "请输入 m3u8 或视频地址"
             return
         }
         parseJob?.cancel()
@@ -131,6 +138,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val resolved = withContext(Dispatchers.IO) { engine.resolve(target, hintTitle, referrer) }
                 if (parseCancelled) return@launch
+                DiagnosticLog.info(
+                    "resolve",
+                    "ok direct=${resolved.isDirectVideo} live=${resolved.isLive} variants=${resolved.variants.size} title=${resolved.title}",
+                )
                 source.value = resolved
                 // 解析成功后默认文件名强制取解析标题内容
                 fileName.value = resolved.title
@@ -145,6 +156,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (!parseCancelled) parseError.value = "解析已取消"
             } catch (e: Exception) {
                 previewAfterResolve = false
+                DiagnosticLog.error("resolve", e.message ?: "解析失败")
                 parseError.value = if (parseCancelled) "已取消解析" else (e.message ?: "解析失败，请检查地址或网络")
             } finally {
                 parsing.value = false
@@ -255,7 +267,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 baseUrl = if (imported) DownloadEngine.LOCAL_IMPORT_BASE else current.sourceUrl,
                 variantUrl = variantUrl,
                 audioUrl = audioUrl,
-                tempDir = File(repository.cacheWorkDir(), "download_work"),
+                tempDir = File(repository.workDir(), "download_work"),
+                directMedia = current.isDirectVideo,
+                directMediaExt = current.directMediaExt ?: "mp4",
+                liveStream = current.isLive,
             )
         )
     }
@@ -303,7 +318,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             parseError.value = "没有可预览的地址"
             return
         }
-        previewRequest.value = PreviewState(url = target, title = resolved.title)
+        previewRequest.value = PreviewState(
+            url = target,
+            title = resolved.title,
+            isDirectVideo = resolved.isDirectVideo,
+        )
     }
 
     fun consumePreviewRequest() {
@@ -368,6 +387,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settingsStore.setUsePublicDir(enabled)
         repository.refreshHistory(enabled)
     }
+    fun setExternalEntryMode(mode: ExternalEntryMode) = viewModelScope.launch {
+        settingsStore.setExternalEntryMode(mode)
+        ExternalEntryController.apply(appContext, mode)
+    }
 
     fun setFontScale(scale: Float) = viewModelScope.launch { settingsStore.setFontScale(scale) }
     fun setFontChoice(choice: FontChoice) = viewModelScope.launch { settingsStore.setFontChoice(choice) }
@@ -385,8 +408,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetMerge() = repository.resetMerge()
     fun cancelTask(id: String) = repository.cancel(id)
+    fun resumeTask(id: String) { repository.resume(id) }
+    fun cancelAllTasks() = repository.cancelAllActive()
+    fun clearFinishedTasks() = repository.clearFinishedTasks()
     fun removeTask(id: String) = repository.remove(id)
     fun deleteTask(id: String, deleteFile: Boolean) = repository.deleteTask(id, deleteFile)
+
+    /** 导出当前设置到备份文件 */
+    fun exportSettings(context: Context): File? =
+        SettingsBackup.exportToFile(context, settings.value).also {
+            DiagnosticLog.info("settings", if (it != null) "exported ${it.name}" else "export failed")
+        }
+
+    /** 从用户选择的 JSON 备份恢复全部设置 */
+    suspend fun restoreSettings(uri: Uri): Boolean {
+        val raw = SettingsBackup.readUri(appContext, uri) ?: return false
+        val parsed = SettingsBackup.deserialize(raw) ?: return false
+        settingsStore.replaceAll(parsed)
+        ExternalEntryController.apply(appContext, parsed.externalEntryMode)
+        DiagnosticLog.info("settings", "restored from backup")
+        return true
+    }
+
+    /** 脱敏诊断信息，供「反馈问题」复制 */
+    fun diagnosticSnapshot(): String = DiagnosticLog.snapshot(appContext, settings.value)
 
     private fun displayNameOf(uri: Uri): String? = runCatching {
         appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)

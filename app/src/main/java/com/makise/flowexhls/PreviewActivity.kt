@@ -2,10 +2,15 @@
 
 package com.makise.flowexhls
 
+import android.app.PictureInPictureParams
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +22,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +59,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -60,7 +69,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,23 +85,29 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.makise.flowexhls.core.AppSettings
+import com.makise.flowexhls.data.DirectMediaDetector
 import com.makise.flowexhls.data.DownloadEngine
 import com.makise.flowexhls.data.DownloadRepository
 import com.makise.flowexhls.data.DownloadRequest
+import com.makise.flowexhls.data.PreviewPlaybackService
 import com.makise.flowexhls.data.PreviewSizeEstimator
 import com.makise.flowexhls.data.Progress
 import com.makise.flowexhls.ui.components.AnimatedProgressBar
 import com.makise.flowexhls.ui.components.BentoCard
+import com.makise.flowexhls.ui.components.BottomSelectDialog
 import com.makise.flowexhls.ui.components.AbsoluteSlider
 import com.makise.flowexhls.ui.theme.LocalFlowexColors
 import com.makise.flowexhls.ui.theme.LocalUiDesign
@@ -101,6 +115,7 @@ import com.makise.flowexhls.ui.theme.FlowexHLSTheme
 import com.makise.flowexhls.ui.theme.cardShape
 import com.makise.flowexhls.ui.theme.iconShape
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.URI
@@ -117,20 +132,36 @@ class PreviewActivity : ComponentActivity() {
         const val EXTRA_URL = "preview_url"
         const val EXTRA_TITLE = "preview_title"
         const val EXTRA_LOCAL = "preview_local"
+        const val EXTRA_DIRECT = "preview_direct"
         const val EXTRA_DOWNLOAD_URL = "preview_download_url"
 
-        fun start(context: Context, url: String, title: String, isLocal: Boolean = false) {
+        fun start(
+            context: Context,
+            url: String,
+            title: String,
+            isLocal: Boolean = false,
+            isDirectVideo: Boolean = false,
+        ) {
             context.startActivity(
                 Intent(context, PreviewActivity::class.java).apply {
                     putExtra(EXTRA_URL, url)
                     putExtra(EXTRA_TITLE, title)
                     putExtra(EXTRA_LOCAL, isLocal)
+                    putExtra(EXTRA_DIRECT, isDirectVideo)
                 },
             )
         }
     }
 
     private var initialBrightness: Float = 0.8f
+    private var player: ExoPlayer? = null
+    private val pipActive = MutableStateFlow(false)
+
+    private val pauseReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            player?.pause()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,20 +173,31 @@ class PreviewActivity : ComponentActivity() {
         val url = intent.getStringExtra(EXTRA_URL).orEmpty()
         val title = intent.getStringExtra(EXTRA_TITLE)?.ifBlank { "视频预览" } ?: "视频预览"
         val isLocal = intent.getBooleanExtra(EXTRA_LOCAL, false)
+        val isDirect = intent.getBooleanExtra(EXTRA_DIRECT, false) ||
+            DirectMediaDetector.looksLikeDirectMediaUrl(url)
         val app = application as App
+        var playError: String? = null
+        player = createPlayer(context = this, url = url) { message -> playError = message }
+        val exoPlayer = player!!
 
         setContent {
             val settings by app.settingsStore.settings.collectAsState(initial = AppSettings())
+            val inPip by pipActive.collectAsState()
             FlowexHLSTheme(settings) {
                 PreviewScreen(
+                    player = exoPlayer,
+                    initialError = playError,
                     url = url,
                     title = title,
                     isLocal = isLocal,
+                    isDirect = isDirect,
+                    inPip = inPip,
                     initialBrightness = initialBrightness,
                     settings = settings,
                     repository = app.repository,
                     onApplyBrightness = ::applyBrightness,
                     onFullscreenChange = ::applyFullscreen,
+                    onEnterPip = ::enterPip,
                     onClose = { finish() },
                     onDownload = { downloadUrl ->
                         startActivity(
@@ -167,6 +209,50 @@ class PreviewActivity : ComponentActivity() {
                         finish()
                     },
                 )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { registerReceiver(pauseReceiver, IntentFilter(PreviewPlaybackService.ACTION_PAUSE_PLAYER)) }
+        PreviewPlaybackService.stop(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PreviewPlaybackService.stop(this)
+    }
+
+    override fun onStop() {
+        // 退到后台且仍在播放时，拉起 mediaPlayback 前台服务保证音频不断
+        if (player?.isPlaying == true && !isInPictureInPictureMode) {
+            PreviewPlaybackService.start(this)
+        }
+        runCatching { unregisterReceiver(pauseReceiver) }
+        super.onStop()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (player?.isPlaying == true && !isInPictureInPictureMode) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipActive.value = isInPictureInPictureMode
+        if (isInPictureInPictureMode) PreviewPlaybackService.stop(this)
+    }
+
+    private fun enterPip() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                enterPictureInPictureMode(PictureInPictureParams.Builder().setAutoEnterEnabled(true).build())
+            } else {
+                enterPictureInPictureMode(PictureInPictureParams.Builder().build())
             }
         }
     }
@@ -205,27 +291,34 @@ class PreviewActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        PreviewPlaybackService.stop(this)
         restoreBrightness()
+        runCatching { player?.release() }
+        player = null
         super.onDestroy()
     }
 }
 
 @Composable
 private fun PreviewScreen(
+    player: ExoPlayer,
+    initialError: String? = null,
     url: String,
     title: String,
     isLocal: Boolean,
+    isDirect: Boolean,
+    inPip: Boolean,
     initialBrightness: Float,
     settings: AppSettings,
     repository: DownloadRepository,
     onApplyBrightness: (Float) -> Unit,
     onFullscreenChange: (Boolean) -> Unit,
+    onEnterPip: () -> Unit,
     onClose: () -> Unit,
     onDownload: (String) -> Unit,
 ) {
     val colors = LocalFlowexColors.current
     val design = LocalUiDesign.current
-    val context = LocalContext.current
 
     var playing by remember { mutableStateOf(true) }
     var position by remember { mutableLongStateOf(0L) }
@@ -233,11 +326,15 @@ private fun PreviewScreen(
     var seeking by remember { mutableStateOf(false) }
     var volume by remember { mutableFloatStateOf(1f) }
     var brightness by remember { mutableFloatStateOf(initialBrightness) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(initialError) }
     var fullscreen by remember { mutableStateOf(false) }
     var dragPreviewMs by remember { mutableStateOf<Long?>(null) }
     var dragBaseMs by remember { mutableLongStateOf(0L) }
     var dragTotal by remember { mutableFloatStateOf(0f) }
+    var verticalGesture by remember { mutableStateOf<String?>(null) }
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var speedDialog by remember { mutableStateOf(false) }
     var estimatedBytes by remember { mutableLongStateOf(0L) }
     var liveSpeedBps by remember { mutableLongStateOf(0L) }
     var cacheTaskId by remember { mutableStateOf<String?>(null) }
@@ -245,10 +342,6 @@ private fun PreviewScreen(
     val tasks by repository.tasks.collectAsState()
     val cacheTask = cacheTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
     val displaySpeedBps = cacheTask?.progress?.speedBps?.takeIf { it > 0 } ?: liveSpeedBps
-
-    val player = remember(url) {
-        createPlayer(context, url) { message -> error = message }
-    }
 
     LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }
     BackHandler(enabled = fullscreen) { fullscreen = false }
@@ -283,7 +376,6 @@ private fun PreviewScreen(
         onDispose {
             player.removeListener(listener)
             player.removeAnalyticsListener(analytics)
-            runCatching { player.release() }
         }
     }
 
@@ -297,10 +389,33 @@ private fun PreviewScreen(
         }
     }
 
-    LaunchedEffect(url) {
+    LaunchedEffect(url, isDirect) {
         estimatedBytes = withContext(Dispatchers.IO) {
-            PreviewSizeEstimator.estimate(url) ?: 0L
+            if (isDirect) {
+                runCatching {
+                    val client = DownloadEngine.defaultClient()
+                    val probe = DirectMediaDetector.probe(client, url) { DownloadEngine().requestBuilder(url) }
+                    probe.contentLength.coerceAtLeast(0L)
+                }.getOrDefault(0L)
+            } else {
+                PreviewSizeEstimator.estimate(url) ?: 0L
+            }
         }
+    }
+
+    val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+    if (speedDialog) {
+        BottomSelectDialog(
+            title = "播放速度",
+            options = speedOptions,
+            selected = speed,
+            onSelect = {
+                speed = it
+                player.setPlaybackSpeed(it)
+            },
+            onDismiss = { speedDialog = false },
+            optionLabel = { if (it == 1f) "1.0×（正常）" else "${it}×" },
+        )
     }
 
 
@@ -324,6 +439,13 @@ private fun PreviewScreen(
         )
     }
 
+    if (inPip) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            videoContent()
+        }
+        return
+    }
+
     if (fullscreen) {
         Box(
             modifier = Modifier
@@ -332,6 +454,42 @@ private fun PreviewScreen(
             contentAlignment = Alignment.Center,
         ) {
             videoContent()
+            // 全屏垂直手势：左半屏调亮度，右半屏调音量（不消费水平手势，与 ±75 秒快进共存）
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { verticalGesture = null },
+                            onVerticalDrag = { change, dragAmount ->
+                                val left = change.position.x < size.width / 2f
+                                val kind = if (left) "brightness" else "volume"
+                                if (verticalGesture == null) verticalGesture = kind
+                                if (verticalGesture == kind) {
+                                    change.consume()
+                                    val delta = -dragAmount / size.height.coerceAtLeast(1) * 1.2f
+                                    if (left) {
+                                        brightness = (brightness + delta).coerceIn(0.1f, 1f)
+                                        onApplyBrightness(brightness)
+                                        gestureHint = "亮度 ${(brightness * 100).toInt()}%"
+                                    } else {
+                                        volume = (volume + delta).coerceIn(0f, 1f)
+                                        player.volume = volume
+                                        gestureHint = "音量 ${(volume * 100).toInt()}%"
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                verticalGesture = null
+                                gestureHint = null
+                            },
+                            onDragCancel = {
+                                verticalGesture = null
+                                gestureHint = null
+                            },
+                        )
+                    },
+            )
             // 全屏手势层：左右滑动按屏幕宽度比例最多调整 ±75 秒
             Box(
                 modifier = Modifier
@@ -387,6 +545,17 @@ private fun PreviewScreen(
                     )
                 }
             }
+            if (gestureHint != null && dragPreviewMs == null) {
+                Text(
+                    gestureHint!!,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.65f), design.cardShape())
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                )
+            }
             if (error != null) {
                 Text(
                     error!!,
@@ -395,14 +564,22 @@ private fun PreviewScreen(
                     modifier = Modifier.padding(24.dp),
                 )
             }
-            IconButton(
-                onClick = { fullscreen = false },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp)
-                    .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.FullscreenExit, contentDescription = "退出全屏", tint = Color.White)
+                IconButton(
+                    onClick = onEnterPip,
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                ) {
+                    Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "画中画", tint = Color.White)
+                }
+                IconButton(
+                    onClick = { fullscreen = false },
+                    modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                ) {
+                    Icon(Icons.Rounded.FullscreenExit, contentDescription = "退出全屏", tint = Color.White)
+                }
             }
         }
         return
@@ -457,20 +634,36 @@ private fun PreviewScreen(
                         modifier = Modifier.padding(24.dp),
                     )
                 }
-                IconButton(
-                    onClick = { fullscreen = true },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(12.dp)
-                        .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                Row(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        Icons.Rounded.Fullscreen,
-                        contentDescription = "全屏",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp),
-                    )
+                    IconButton(
+                        onClick = onEnterPip,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                    ) {
+                        Icon(
+                            Icons.Rounded.PictureInPictureAlt,
+                            contentDescription = "画中画",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { fullscreen = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Fullscreen,
+                            contentDescription = "全屏",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                 }
             }
 
@@ -507,7 +700,9 @@ private fun PreviewScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                if (duration > 0) "拖动滑块可调整播放进度，全屏后左右滑动最多 ±75 秒" else "正在加载视频信息…",
+                                if (duration > 0) {
+                                    "拖动滑块调整进度；全屏左右滑动 ±75 秒，左侧上下调亮度、右侧上下调音量"
+                                } else "正在加载视频信息…",
                                 fontSize = 11.sp,
                                 color = colors.onCardSecondary,
                             )
@@ -569,6 +764,33 @@ private fun PreviewScreen(
                                 playing -> "测速中…"
                                 else -> "已暂停"
                             },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { speedDialog = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Speed,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("播放速度", fontSize = 12.sp, color = colors.onCardSecondary)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "${speed}×",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -642,7 +864,9 @@ private fun PreviewScreen(
                                         concurrency = cfg.concurrency,
                                         outputDir = repository.resolveOutputDir(cfg.usePublicDir),
                                         cleanupSegments = cfg.cleanupSegments,
-                                        tempDir = File(repository.cacheWorkDir(), "download_work"),
+                                        tempDir = File(repository.workDir(), "download_work"),
+                                        directMedia = isDirect,
+                                        directMediaExt = DirectMediaDetector.extensionOf(url) ?: "mp4",
                                     ),
                                 )
                             },
@@ -800,9 +1024,19 @@ private fun createPlayer(
             httpFactory.setDefaultRequestProperties(mapOf("Referer" to "${uri.scheme}://${uri.host}$port/"))
         }
     }
-    val mediaSource = HlsMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(url))
+    // DefaultMediaSourceFactory 同时支持 HLS 播放列表与 mp4/m4v/mov/webm 等渐进式文件
+    val mediaSource = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))
+        .createMediaSource(MediaItem.fromUri(url))
     val player = ExoPlayer.Builder(context).build()
     player.setMediaSource(mediaSource)
+    player.setAudioAttributes(
+        AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .setUsage(C.USAGE_MEDIA)
+            .build(),
+        true,
+    )
+    player.setWakeMode(C.WAKE_MODE_LOCAL)
     player.prepare()
     player.playWhenReady = true
     player.addListener(object : Player.Listener {

@@ -20,15 +20,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +49,9 @@ import com.makise.flowexhls.ui.components.pressScale
 import com.makise.flowexhls.ui.components.staggeredEntrance
 import com.makise.flowexhls.ui.theme.Dimens
 import com.makise.flowexhls.ui.theme.LocalFlowexColors
+import com.makise.flowexhls.ui.theme.LocalUiDesign
+import com.makise.flowexhls.ui.theme.cardShape
+import com.makise.flowexhls.ui.theme.flowexTextFieldColors
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -58,6 +66,11 @@ fun HistoryPage(
     val entries by vm.parseHistory.collectAsState()
     val tasks by vm.tasks.collectAsState()
     val formatter = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+    var query by remember { mutableStateOf("") }
+    val keyword = query.trim()
+    val filtered = if (keyword.isEmpty()) entries else entries.filter { entry ->
+        entry.title.contains(keyword, true) || entry.url.contains(keyword, true)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -87,7 +100,8 @@ fun HistoryPage(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "共 ${entries.size} 条记录 · 点击可重新解析",
+                        if (keyword.isEmpty()) "共 ${entries.size} 条记录 · 点击可重新解析"
+                        else "匹配 ${filtered.size} / ${entries.size} 条记录",
                         fontSize = 12.sp,
                         color = colors.onCardSecondary,
                         maxLines = 1,
@@ -96,8 +110,35 @@ fun HistoryPage(
                 }
             }
         }
+        if (entries.isNotEmpty()) {
+                item(key = "history-search") {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("按标题或域名搜索") },
+                        singleLine = true,
+                        shape = LocalUiDesign.current.cardShape(),
+                        colors = flowexTextFieldColors(),
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = "搜索",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                androidx.compose.material3.IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "清空搜索")
+                                }
+                            }
+                        },
+                    )
+                }
+        }
 
-        if (entries.isEmpty()) {
+        if (entries.isEmpty() || filtered.isEmpty()) {
             item(key = "history-empty") {
                 Column(
                     modifier = Modifier
@@ -114,7 +155,7 @@ fun HistoryPage(
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "还没有解析记录",
+                        if (entries.isEmpty()) "还没有解析记录" else "没有匹配的记录",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.onCard,
@@ -122,7 +163,8 @@ fun HistoryPage(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "在首页解析 m3u8 地址后，会自动记录在这里",
+                        if (entries.isEmpty()) "在首页解析 m3u8 或视频地址后，会自动记录在这里"
+                        else "试试更换关键词，按标题或域名搜索",
                         fontSize = 13.sp,
                         color = colors.onCardSecondary,
                         maxLines = 2,
@@ -131,7 +173,7 @@ fun HistoryPage(
                 }
             }
         } else {
-            itemsIndexed(entries, key = { _, e -> e.url }) { index, entry ->
+            itemsIndexed(filtered, key = { _, e -> e.url }) { index, entry ->
                 val downloaded = isEntryDownloaded(entry, tasks)
                 val interaction = remember { MutableInteractionSource() }
                 Column(Modifier.staggeredEntrance((index + 1).coerceAtMost(7))) {

@@ -17,14 +17,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +37,7 @@ import androidx.compose.ui.window.Dialog
 import com.makise.flowexhls.core.MainViewModel
 import com.makise.flowexhls.data.DownloadTask
 import com.makise.flowexhls.data.Progress
+import com.makise.flowexhls.data.ProgressMeasure
 import com.makise.flowexhls.ui.components.AnimatedButton
 import com.makise.flowexhls.ui.components.AnimatedIconButton
 import com.makise.flowexhls.ui.components.AnimatedListItem
@@ -70,6 +74,16 @@ fun TasksPage(vm: MainViewModel) {
     val colors = LocalFlowexColors.current
     val design = LocalUiDesign.current
     var pendingDelete by remember { mutableStateOf<DownloadTask?>(null) }
+    val activeCount = tasks.count { t ->
+        t.progress.stage in listOf(
+            Progress.Stage.QUEUED,
+            Progress.Stage.PARSING,
+            Progress.Stage.DOWNLOADING,
+            Progress.Stage.MERGING,
+        )
+    }
+    val totalSpeed = tasks.sumOf { it.progress.speedBps }
+    val finishedCount = tasks.size - activeCount
 
     pendingDelete?.let { task ->
         val hasFile = task.output?.exists() == true
@@ -149,6 +163,61 @@ fun TasksPage(vm: MainViewModel) {
                 )
             }
         }
+        if (tasks.isNotEmpty()) {
+            item(key = "tasks-overview") {
+                AnimatedListItem(index = 1) {
+                    BentoCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "进行中 $activeCount 个 · 总速度 ${formatSpeed(totalSpeed)}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onCard,
+                                    maxLines = 1,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "共 ${tasks.size} 条任务记录",
+                                    fontSize = 11.sp,
+                                    color = colors.onCardSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (activeCount > 0 || finishedCount > 0) {
+                            Spacer(Modifier.height(Dimens.Space10))
+                            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Space8)) {
+                                if (activeCount > 0) {
+                                    AnimatedButton(
+                                        onClick = vm::cancelAllTasks,
+                                        modifier = Modifier.weight(1f).height(Dimens.CompactButtonHeight),
+                                        outlined = true,
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text("全部取消", fontSize = 12.sp)
+                                    }
+                                }
+                                if (finishedCount > 0) {
+                                    AnimatedButton(
+                                        onClick = vm::clearFinishedTasks,
+                                        modifier = Modifier.weight(1f).height(Dimens.CompactButtonHeight),
+                                        outlined = true,
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteSweep, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text("清理已完成", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (tasks.isEmpty()) {
             item(key = "tasks-empty") {
                 AnimatedListItem(index = 1) {
@@ -177,8 +246,11 @@ fun TasksPage(vm: MainViewModel) {
             val stageText = when (p.stage) {
                 Progress.Stage.QUEUED -> p.message.ifBlank { "排队中…" }
                 Progress.Stage.PARSING -> "解析中…"
-                Progress.Stage.DOWNLOADING ->
+                Progress.Stage.DOWNLOADING -> if (p.measure == ProgressMeasure.BYTES) {
+                    "下载中 ${(p.ratio * 100).toInt()}% · ${formatBytes(p.bytesDownloaded)} / ${formatBytes(p.totalBytes)}"
+                } else {
                     "下载中 ${(p.ratio * 100).toInt()}% · ${p.completed}/${p.total} 分片"
+                }
                 Progress.Stage.MERGING -> if (p.message.isNotBlank()) p.message else "正在封装 MP4"
                 Progress.Stage.DONE -> {
                     val file = task.output
@@ -225,7 +297,7 @@ fun TasksPage(vm: MainViewModel) {
                     }
                     if (done && task.output?.exists() == true) {
                         val file = task.output!!
-                        if (file.extension.lowercase() in setOf("mp4", "m4a")) {
+                        if (vm.repository.isPlayableFile(file)) {
                             AnimatedIconButton(onClick = { vm.repository.openFile(context, file) }) {
                                 Icon(Icons.Rounded.PlayArrow, "播放", tint = colors.accent)
                             }
@@ -253,7 +325,7 @@ fun TasksPage(vm: MainViewModel) {
                         val file = task.output!!
                         Spacer(Modifier.height(Dimens.Space10))
                         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Space8)) {
-                            if (file.extension.lowercase() in setOf("mp4", "m4a")) {
+                            if (vm.repository.isPlayableFile(file)) {
                                 AnimatedButton(
                                     onClick = { vm.repository.openFile(context, file) },
                                     modifier = Modifier.weight(1f).height(Dimens.CompactButtonHeight),
@@ -274,6 +346,18 @@ fun TasksPage(vm: MainViewModel) {
                                 Spacer(Modifier.size(4.dp))
                                 Text("打开方式", fontSize = 12.sp)
                             }
+                        }
+                    }
+                    if ((failed || p.stage == Progress.Stage.CANCELLED) && task.canResume) {
+                        Spacer(Modifier.height(Dimens.Space10))
+                        AnimatedButton(
+                            onClick = { vm.resumeTask(task.id) },
+                            modifier = Modifier.fillMaxWidth().height(Dimens.CompactButtonHeight),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("继续下载", fontSize = 12.sp)
                         }
                     }
                 },

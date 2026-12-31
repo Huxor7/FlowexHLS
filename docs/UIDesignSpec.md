@@ -108,3 +108,14 @@
 
 - **进度条边界**：`AnimatedProgressBar` 的不确定进度滑块限制在 `[0, width - barWidth]` 内往复（`RepeatMode.Reverse`），两个分支的 Canvas 均启用 `clipToBounds()`，杜绝封装阶段滑块越过轨道与卡片边缘。
 - **任务指标胶囊行**：`AnimatedTaskCard.metrics` 在状态文案下方独占一行，使用 `weight(1f)` 等宽三等分胶囊（30dp 高、30dp 半圆角、柔和背景 + 细描边），每项 `maxLines = 1` + 省略号，移除 `/`、`·` 分隔符；下载指标的「已下载 / 预计 / 速度」数值变化不再引起换行与高度跳动。
+
+## 14. 2.4.0 补充
+
+- **任务页总览条**：`TasksPage` 顶部新增 BentoCard 总览，展示「进行中 N 个 · 总速度」与「全部取消」「清理已完成」两个等宽胶囊按钮（沿用 30dp 半圆角与 CompactButtonHeight）；仅存在对应任务时显示。
+- **继续下载入口**：失败 / 已取消且 `DownloadTask.canResume` 的任务卡片底部增加整行「继续下载」按钮（`CompactButtonHeight`）；工作目录持久化至 `filesDir/download`，`PersistedTask` 保存完整 `DownloadRequest` JSON。
+- **直播流标识**：解析卡片与任务完成文案中明确标注「直播或未结束的播放列表，仅能保存当前可见片段」，颜色使用 `colors.error`。
+- **外部跳转范围设置**：`SettingItemRow` + `BottomSelectDialog` 三档（全部链接 / 仅视频、音频与 m3u8（默认）/ 关闭），通过 `activity-alias` 启用状态切换，不改现有 UI 样式。
+- **预览播放器增强**：全屏左上/右上为画中画与退出全屏圆形按钮；全屏手势支持左右 ±75 秒快进与左半屏亮度 / 右半屏音量滑动提示浮层；播放速度行与「预估文件大小 / 实时网速」同卡，使用 `BottomSelectDialog` 选择 0.5×–2×。后台音频播放由 `mediaPlayback` 前台服务保活。
+- **历史页搜索**：顶部 30dp 半圆角搜索框，按标题 / 域名实时过滤并显示「匹配 X / Y 条记录」。
+- **设置备份与排障**：「备份与排障」分组沿用统一列表行与底部单选弹窗；诊断信息脱敏后复制，不含链接鉴权参数与本机用户目录。
+- **瘦身与 CI**：release 开启 R8 + 资源压缩（枚举常量名与组件名明确保留），新增 `.github/workflows/ci.yml`。

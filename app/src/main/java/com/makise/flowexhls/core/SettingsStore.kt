@@ -23,10 +23,14 @@ data class AppSettings(
     /** 同时进行的下载任务数（1–5），超出后排队等待 */
     val maxConcurrentTasks: Int = 2,
     val usePublicDir: Boolean = false,
+    val externalEntryMode: ExternalEntryMode = ExternalEntryMode.MEDIA_ONLY,
     val ui: UiDesign = UiDesign.DEFAULT,
 )
 
 enum class ThemeMode { LIGHT, DARK, SYSTEM, AMOLED }
+
+/** 外部应用跳转进「预览下载」的匹配范围；默认仅匹配视频与 m3u8，避免普通网页链接也弹出本应用 */
+enum class ExternalEntryMode { ALL, MEDIA_ONLY, OFF }
 
 class SettingsStore(private val context: Context) {
 
@@ -42,6 +46,9 @@ class SettingsStore(private val context: Context) {
             concurrency = p[CONCURRENCY] ?: 4,
             maxConcurrentTasks = (p[MAX_CONCURRENT_TASKS] ?: 2).coerceIn(1, 5),
             usePublicDir = p[USE_PUBLIC_DIR] ?: false,
+            externalEntryMode = runCatching {
+                ExternalEntryMode.valueOf(p[EXTERNAL_ENTRY_MODE] ?: "MEDIA_ONLY")
+            }.getOrDefault(ExternalEntryMode.MEDIA_ONLY),
             ui = UiDesign(
                 fontScale = p[FONT_SCALE] ?: 1f,
                 fontChoice = runCatching { FontChoice.valueOf(p[FONT_CHOICE] ?: "SYSTEM") }
@@ -66,6 +73,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setCleanup(enabled: Boolean) = edit(CLEANUP, enabled)
     suspend fun setConcurrency(value: Int) = edit(CONCURRENCY, value.coerceIn(1, 32))
     suspend fun setMaxConcurrentTasks(value: Int) = edit(MAX_CONCURRENT_TASKS, value.coerceIn(1, 5))
+    suspend fun setExternalEntryMode(mode: ExternalEntryMode) = edit(EXTERNAL_ENTRY_MODE, mode.name)
 
     suspend fun setFontScale(scale: Float) = edit(FONT_SCALE, (scale.coerceIn(0.85f, 1.25f) * 100).toInt() / 100f)
     suspend fun setFontChoice(choice: FontChoice) = edit(FONT_CHOICE, choice.name)
@@ -94,6 +102,32 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    /** 从备份恢复全部设置（单次 DataStore 事务，避免中途失败导致半套配置） */
+    suspend fun replaceAll(s: AppSettings) {
+        context.dataStore.edit { p ->
+            p.clear()
+            p[THEME_MODE] = s.themeMode.name
+            p[SEED_COLOR] = s.seedColor
+            p[PALETTE_STYLE] = s.paletteStyle
+            p[DYNAMIC_COLOR] = s.dynamicColor
+            p[AUTO_MERGE] = s.autoMerge
+            p[CLEANUP] = s.cleanupSegments
+            p[CONCURRENCY] = s.concurrency.coerceIn(1, 32)
+            p[MAX_CONCURRENT_TASKS] = s.maxConcurrentTasks.coerceIn(1, 5)
+            p[USE_PUBLIC_DIR] = s.usePublicDir
+            p[EXTERNAL_ENTRY_MODE] = s.externalEntryMode.name
+            p[FONT_SCALE] = s.ui.fontScale.coerceIn(0.85f, 1.25f)
+            p[FONT_CHOICE] = s.ui.fontChoice.name
+            p[REFRESH_RATE] = s.ui.refreshRate
+            p[ANIMATION_SPEED] = s.ui.animationSpeed.coerceIn(0.5f, 2.5f)
+            p[DOCK_BG_ALPHA] = s.ui.dockBackgroundAlpha.coerceIn(0f, 1f)
+            p[DOCK_SPLIT_ICONS] = s.ui.dockSplitIcons
+            p[DOCK_SPLIT_ICON_SIZE] = s.ui.dockSplitIconSize.coerceIn(40f, 72f)
+            p[DOCK_SPLIT_ICON_GAP] = s.ui.dockSplitIconGap.coerceIn(4f, 32f)
+            p[UI_SCALE] = s.ui.uiScale.coerceIn(0.8f, 1.3f)
+        }
+    }
+
     private suspend fun <T> edit(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
         context.dataStore.edit { it[key] = value }
     }
@@ -108,6 +142,7 @@ class SettingsStore(private val context: Context) {
         private val CONCURRENCY = intPreferencesKey("concurrency")
         private val MAX_CONCURRENT_TASKS = intPreferencesKey("max_concurrent_tasks")
         private val USE_PUBLIC_DIR = booleanPreferencesKey("use_public_dir")
+        internal val EXTERNAL_ENTRY_MODE = stringPreferencesKey("external_entry_mode")
 
         private val FONT_SCALE = floatPreferencesKey("font_scale")
         private val FONT_CHOICE = stringPreferencesKey("font_choice")

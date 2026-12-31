@@ -98,7 +98,7 @@ fun HomePage(
 
     LaunchedEffect(previewState) {
         previewState?.let { pv ->
-            PreviewActivity.start(context, pv.url, pv.title, pv.isLocalPlaylist)
+            PreviewActivity.start(context, pv.url, pv.title, pv.isLocalPlaylist, pv.isDirectVideo)
             vm.consumePreviewRequest()
         }
     }
@@ -275,11 +275,27 @@ fun HomePage(
             item(key = "home-source") {
                 AnimatedListItem(index = 2) {
                 BentoCard {
-                    SectionTitle(s.title, "已解析 ${s.variants.size} 路视频 · ${s.audios.size} 路独立音轨")
+                    SectionTitle(
+                        s.title,
+                        if (s.isDirectVideo) {
+                            "直接视频文件 · ${s.directMediaExt?.uppercase() ?: "MP4"} · 支持 Range 断点续传"
+                        } else "已解析 ${s.variants.size} 路视频 · ${s.audios.size} 路独立音轨",
+                    )
+                    if (s.isLive) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "直播或未结束的播放列表：只能保存当前可见片段，后续新增内容不会写入文件。",
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = colors.error,
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
 
                     val displayName = fileName?.takeIf { it.isNotBlank() } ?: s.title
-                    val extName = if (mode == DownloadMode.AUDIO_ONLY) "m4a" else "mp4"
+                    val extName = if (s.isDirectVideo) {
+                        s.directMediaExt ?: "mp4"
+                    } else if (mode == DownloadMode.AUDIO_ONLY) "m4a" else "mp4"
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("输出文件名", fontSize = 12.sp, color = colors.onCardSecondary)
@@ -348,6 +364,7 @@ fun HomePage(
                         Spacer(Modifier.height(12.dp))
                     }
 
+                    if (!s.isDirectVideo) {
                     Text("下载内容", fontSize = 13.sp, color = colors.onCardSecondary)
                     Spacer(Modifier.height(6.dp))
                     Row(
@@ -378,6 +395,7 @@ fun HomePage(
                         checked = settings.autoMerge,
                         onCheckedChange = vm::setAutoMerge,
                     )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -404,7 +422,7 @@ fun HomePage(
                             Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                when (mode) {
+                                if (s.isDirectVideo) "下载文件" else when (mode) {
                                     DownloadMode.BOTH -> "下载并合并"
                                     DownloadMode.VIDEO_ONLY -> "下载视频"
                                     DownloadMode.AUDIO_ONLY -> "下载音频"
@@ -435,7 +453,8 @@ fun HomePage(
                         "• AES-128 加密与 EXT-X-BYTERANGE 分片\n" +
                         "• fMP4 (EXT-X-MAP) 与断点续传\n" +
                         "• 视频 + 音频无损合并为 MP4，支持仅视频 / 仅音频\n" +
-                        "• 支持导入本地 m3u8 文件与在线预览",
+                        "• 支持导入本地 m3u8 文件与在线预览\n" +
+                        "• 直接下载 mp4 / m4v / mov / webm 等视频文件并断点续传",
                     fontSize = 12.sp,
                     lineHeight = 20.sp,
                     color = colors.onCardSecondary,

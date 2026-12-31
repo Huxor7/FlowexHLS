@@ -1,0 +1,122 @@
+package com.makise.flowexhls.core
+
+import com.makise.flowexhls.data.DownloadForegroundService
+import com.makise.flowexhls.data.DownloadMode
+import com.makise.flowexhls.data.DownloadRequest
+import com.makise.flowexhls.data.DownloadRequestSerializer
+import com.makise.flowexhls.data.DownloadTask
+import com.makise.flowexhls.data.Progress
+import com.makise.flowexhls.data.ProgressMeasure
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class CoreSerializationAndDiagnosticsTest {
+
+    @Test
+    fun downloadRequestSerializerRoundTripsAllFields() {
+        val request = DownloadRequest(
+            url = "https://example.com/video.mp4?sign=secret",
+            title = "测试视频",
+            variantIndex = 2,
+            audioIndex = 1,
+            autoMerge = false,
+            mode = DownloadMode.VIDEO_ONLY,
+            concurrency = 8,
+            outputDir = File("/tmp/out"),
+            cleanupSegments = false,
+            sourceText = "#EXTM3U",
+            baseUrl = "https://example.com/",
+            variantUrl = "https://example.com/v.m3u8",
+            audioUrl = "https://example.com/a.m3u8",
+            tempDir = File("/tmp/work"),
+            directMedia = true,
+            directMediaExt = "webm",
+            liveStream = true,
+        )
+        val restored = DownloadRequestSerializer.fromJson(DownloadRequestSerializer.toJson(request))!!
+        assertEquals(request.url, restored.url)
+        assertEquals(request.title, restored.title)
+        assertEquals(request.variantIndex, restored.variantIndex)
+        assertEquals(request.audioIndex, restored.audioIndex)
+        assertEquals(request.autoMerge, restored.autoMerge)
+        assertEquals(request.mode, restored.mode)
+        assertEquals(request.concurrency, restored.concurrency)
+        assertEquals(request.outputDir, restored.outputDir)
+        assertEquals(request.cleanupSegments, restored.cleanupSegments)
+        assertEquals(request.sourceText, restored.sourceText)
+        assertEquals(request.baseUrl, restored.baseUrl)
+        assertEquals(request.variantUrl, restored.variantUrl)
+        assertEquals(request.audioUrl, restored.audioUrl)
+        assertEquals(request.tempDir, restored.tempDir)
+        assertTrue(restored.directMedia)
+        assertEquals("webm", restored.directMediaExt)
+        assertTrue(restored.liveStream)
+        assertNull(DownloadRequestSerializer.fromJson(null))
+    }
+
+    @Test
+    fun settingsBackupRoundTripsAndRejectsForeignFile() {
+        val settings = AppSettings(
+            themeMode = ThemeMode.AMOLED,
+            maxConcurrentTasks = 5,
+            concurrency = 12,
+            externalEntryMode = ExternalEntryMode.ALL,
+            usePublicDir = true,
+            ui = UiDesign.DEFAULT.copy(uiScale = 1.15f, dockSplitIcons = true, dockSplitIconSize = 64f),
+        )
+        val restored = SettingsBackup.deserialize(SettingsBackup.serialize(settings))!!
+        assertEquals(ThemeMode.AMOLED, restored.themeMode)
+        assertEquals(5, restored.maxConcurrentTasks)
+        assertEquals(12, restored.concurrency)
+        assertEquals(ExternalEntryMode.ALL, restored.externalEntryMode)
+        assertTrue(restored.usePublicDir)
+        assertEquals(1.15f, restored.ui.uiScale)
+        assertTrue(restored.ui.dockSplitIcons)
+        assertEquals(64f, restored.ui.dockSplitIconSize)
+
+        assertNull(SettingsBackup.deserialize("""{"app":"OtherApp","schema":1}"""))
+        assertNull(SettingsBackup.deserialize("""{"app":"FlowexHLS","schema":99}"""))
+        assertNull(SettingsBackup.deserialize("not json"))
+    }
+
+    @Test
+    fun diagnosticLogRedactsSecretsAndUserPaths() {
+        val input = "https://a.com/v.m3u8?token=abcdef123&sign=xyz&title=Movie " +
+            "Bearer eyJhbGciOiJIUzI1NiJ9 /Users/alice/Movies/video.mp4 /home/bob/out.mp4"
+        val out = DiagnosticLog.redact(input)
+        assertFalse(out.contains("abcdef123"))
+        assertFalse(out.contains("xyz"))
+        assertFalse(out.contains("eyJhbGciOiJIUzI1NiJ9"))
+        assertFalse(out.contains("alice"))
+        assertFalse(out.contains("bob"))
+        assertTrue(out.contains("title=Movie"))
+        assertTrue(out.contains("[已隐藏]"))
+    }
+
+    @Test
+    fun notificationTextHandlesMultiTaskAndByteProgress() {
+        val a = DownloadTask(
+            id = "a", title = "A", url = "",
+            progress = Progress(Progress.Stage.DOWNLOADING, 512, 1024, "下载文件", 512L, 1024L, 2_000_000L, ProgressMeasure.BYTES),
+        )
+        val b = DownloadTask(
+            id = "b", title = "B", url = "",
+            progress = Progress(Progress.Stage.DOWNLOADING, 25, 100, "下载分片", 25, 100, 1_000_000L),
+        )
+        assertTrue(DownloadForegroundService.taskText(a).contains("512 B"))
+        assertTrue(DownloadForegroundService.taskText(a).contains("1.9 MB/s"))
+        assertTrue(DownloadForegroundService.taskText(b).contains("25/100 分片"))
+        val summary = DownloadForegroundService.summaryText(listOf(a, b))
+        assertTrue(summary.contains("2 个下载中"))
+        assertTrue(summary.contains("2.9 MB/s"))
+    }
+}

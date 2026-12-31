@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission
@@ -39,23 +40,14 @@
             </intent-filter>
         </activity>
 
-        <!-- 其他应用（浏览器嗅探、文件管理器等）跳转进来的统一入口，在系统打开方式中显示为「预览下载」 -->
+        <!-- 外部应用跳转入口（MEDIA_ONLY，默认启用）：仅匹配视频 / m3u8 与文本分享 -->
         <activity-alias
             android:name=".PreviewDownloadActivity"
             android:targetActivity=".MainActivity"
             android:label="预览下载"
             android:enabled="true"
             android:exported="true">
-            <!-- 不带 MIME 类型的 http(s) 跳转 -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-            </intent-filter>
-            <!-- 带 MIME 类型的 http(s) 跳转：浏览器嗅探到视频 / m3u8 时通常会附带类型，
-                 未声明 MIME 的过滤器不会匹配这类 Intent，这是之前不出现在「打开方式」里的原因 -->
+            <!-- 带 MIME 类型的 http(s) 跳转：浏览器嗅探到视频 / m3u8 时通常会附带类型 -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -63,6 +55,7 @@
                 <data android:scheme="http" />
                 <data android:scheme="https" />
                 <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
                 <data android:mimeType="application/vnd.apple.mpegurl" />
                 <data android:mimeType="application/x-mpegURL" />
                 <data android:mimeType="application/x-mpegurl" />
@@ -71,7 +64,7 @@
                 <data android:mimeType="audio/x-scpls" />
                 <data android:mimeType="application/vnd.apple.mpegurl.audio" />
             </intent-filter>
-            <!-- 本地 m3u8 文件（文件管理器 / 分享面板） -->
+            <!-- 本地 m3u8 / 视频文件（文件管理器 / 分享面板） -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -84,8 +77,42 @@
                 <data android:mimeType="audio/x-mpegurl" />
                 <data android:mimeType="audio/x-scpls" />
                 <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
             </intent-filter>
-            <!-- 文本分享：标题 + m3u8 链接 -->
+            <!-- 文本分享：标题 + 链接 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 外部应用跳转入口（ALL，默认禁用）：额外承接无 MIME 的任意 http(s) 链接 -->
+        <activity-alias
+            android:name=".PreviewDownloadAllActivity"
+            android:targetActivity=".MainActivity"
+            android:label="预览下载"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+                <data android:mimeType="application/x-mpegURL" />
+                <data android:mimeType="application/x-mpegurl" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -96,12 +123,18 @@
         <activity
             android:name=".PreviewActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
 
         <service
             android:name=".data.DownloadForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".data.PreviewPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

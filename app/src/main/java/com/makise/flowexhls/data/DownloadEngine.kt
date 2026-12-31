@@ -33,6 +33,16 @@ data class ResolvedSource(
     val singlePlaylist: Playlist.Media? = null,
     /** 重定向后的最终地址，用于预览与后续相对路径解析；本地导入时为空 */
     val sourceUrl: String = "",
+    /** 目标是 mp4/m4v/mov/webm 等直接媒体文件，而非 m3u8 播放列表 */
+    val isDirectVideo: Boolean = false,
+    /** 直播或未结束的播放列表：只能保存当前可见片段 */
+    val isLive: Boolean = false,
+    /** 服务器报告的文件总字节数（未知时为 0） */
+    val contentLength: Long = 0L,
+    /** 内容类型（Content-Type） */
+    val mediaType: String? = null,
+    /** 直接媒体文件的扩展名 */
+    val directMediaExt: String? = null,
 )
 
 /** 下载内容类型：音视频、仅视频、仅音频 */
@@ -55,9 +65,18 @@ data class DownloadRequest(
     /** 直接指定已解析的视频/音轨地址，避免下载阶段重新解析主列表产生偏差 */
     val variantUrl: String? = null,
     val audioUrl: String? = null,
-    /** 自动合并时的临时工作目录（建议放应用缓存），避免分片与中间文件出现在用户可见的输出目录 */
+    /** 自动合并时的临时工作目录（建议放应用私有 filesDir），避免分片与中间文件出现在用户可见的输出目录 */
     val tempDir: File? = null,
+    /** 目标为直接视频文件（mp4 / m4v / mov / webm 等），走单文件流式下载与 Range 续传 */
+    val directMedia: Boolean = false,
+    /** 直接媒体文件的扩展名 */
+    val directMediaExt: String = "mp4",
+    /** 直播 / 未结束的播放列表，仅在任务说明中标注「直播片段」 */
+    val liveStream: Boolean = false,
 )
+
+/** 进度计数单位：分片数或字节数（直接视频文件下载按字节计） */
+enum class ProgressMeasure { SEGMENTS, BYTES }
 
 data class Progress(
     val stage: Stage,
@@ -70,6 +89,7 @@ data class Progress(
     val totalBytes: Long = 0L,
     /** 当前下载速度（字节/秒） */
     val speedBps: Long = 0L,
+    val measure: ProgressMeasure = ProgressMeasure.SEGMENTS,
 ) {
     val ratio: Float get() = if (total > 0) completed.toFloat() / total else 0f
 
@@ -85,7 +105,14 @@ class DownloadEngine(
     private val client: OkHttpClient = defaultClient(),
 ) {
 
-    private data class Fetched(val text: String, val finalUrl: String, val contentType: String?)
+    private data class Fetched(
+        val text: String,
+        val finalUrl: String,
+        val contentType: String?,
+        val contentLength: Long = -1L,
+        val isBinaryMedia: Boolean = false,
+        val extension: String? = null,
+    )
 
     companion object {
         /** 本地导入 m3u8 的占位基准域名，用于识别未解析为绝对地址的相对分片 */
@@ -147,6 +174,24 @@ class DownloadEngine(
             val next = LinkedHashSet<String>()
             for (candidate in pending.take(MAX_CANDIDATES_PER_DEPTH)) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                // 直链视频（mp4/m4v/mov/webm）用 Range 0-0 探测，绝不把视频流读进内存
+                if (DirectMediaDetector.looksLikeDirectMediaUrl(candidate)) {
+                    val direct = try {
+                        DirectMediaDetector.probe(client, candidate, ::requestBuilder)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lastError = e
+                        null
+                    }
+                    if (direct?.isDirectMedia == true) {
+                        val title = pageTitle
+                            ?: PageTitleExtractor.fromUrl(direct.finalUrl)
+                            ?: suggestTitleFromReferrer(referrer)
+                            ?: DirectMediaDetector.titleFromUrl(direct.finalUrl)
+                        return directSource(direct, title)
+                    }
+                }
                 val fetched = try {
                     fetchText(candidate)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -154,6 +199,24 @@ class DownloadEngine(
                 } catch (e: Exception) {
                     lastError = e
                     continue
+                }
+                // 无扩展名但 Content-Type 为 video/* 或 audio/* 的直链，fetchText 只读取响应头不读正文
+                if (fetched.isBinaryMedia) {
+                    val title = pageTitle
+                        ?: PageTitleExtractor.fromUrl(fetched.finalUrl)
+                        ?: suggestTitleFromReferrer(referrer)
+                        ?: DirectMediaDetector.titleFromUrl(fetched.finalUrl)
+                    return directSource(
+                        DirectMediaDetector.ProbeResult(
+                            finalUrl = fetched.finalUrl,
+                            contentType = fetched.contentType,
+                            contentLength = fetched.contentLength,
+                            acceptRanges = false,
+                            isDirectMedia = true,
+                            extension = fetched.extension,
+                        ),
+                        title,
+                    )
                 }
                 if (PageTitleExtractor.looksLikePlaylist(fetched.text)) {
                     val title = pageTitle
@@ -189,6 +252,39 @@ class DownloadEngine(
         throw lastError ?: IOException("解析失败，请检查地址或网络")
     }
 
+    /** 将探测到的直接媒体封装为解析结果 */
+    private fun directSource(probe: DirectMediaDetector.ProbeResult, title: String): ResolvedSource = ResolvedSource(
+        title = title,
+        variants = emptyList(),
+        audios = emptyList(),
+        defaultVariantIndex = -1,
+        defaultAudioIndex = null,
+        sourceUrl = probe.finalUrl,
+        isDirectVideo = true,
+        isLive = false,
+        contentLength = probe.contentLength.coerceAtLeast(0L),
+        mediaType = probe.contentType,
+        directMediaExt = probe.extension ?: "mp4",
+    )
+
+    /** 判断播放列表是否直播 / 未结束（缺少 #EXT-X-ENDLIST），Master 列表检查其首个媒体子列表 */
+    private suspend fun detectLive(playlist: Playlist, depth: Int = 0): Boolean {
+        if (depth >= MAX_RESOLVE_DEPTH) return false
+        if (playlist is Playlist.Media) return !playlist.isEndList
+        val first = (playlist as? Playlist.Master)?.variants?.firstOrNull() ?: return false
+        return try {
+            val fetched = fetchText(first.uri)
+            when (val nested = M3U8Parser.parse(fetched.text, fetched.finalUrl)) {
+                is Playlist.Media -> !nested.isEndList
+                is Playlist.Master -> detectLive(nested, depth + 1)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** 读取来源页面的 `<title>`，失败时静默忽略 */
     private fun suggestTitleFromReferrer(referrer: String?): String? {
         val target = referrer?.trim().orEmpty()
@@ -216,6 +312,7 @@ class DownloadEngine(
         sourceUrl: String = "",
     ): ResolvedSource {
         val playlist = M3U8Parser.parse(text, baseUrl)
+        val live = detectLive(playlist)
         if (playlist is Playlist.Master) {
             val first = playlist.variants.first()
             if (first.uri == baseUrl) error("播放列表自引用，无法解析")
@@ -230,6 +327,7 @@ class DownloadEngine(
                 defaultVariantIndex = 0,
                 defaultAudioIndex = defaultAudio,
                 sourceUrl = sourceUrl,
+                isLive = live,
             )
         }
         return ResolvedSource(
@@ -240,6 +338,7 @@ class DownloadEngine(
             defaultAudioIndex = null,
             singlePlaylist = playlist as Playlist.Media,
             sourceUrl = sourceUrl,
+            isLive = live,
         )
     }
 
@@ -247,6 +346,7 @@ class DownloadEngine(
         request: DownloadRequest,
         onProgress: (Progress) -> Unit,
     ): DownloadOutcome = coroutineScope {
+        if (request.directMedia) return@coroutineScope downloadDirectFile(request, onProgress)
         val safeName = sanitizeFileName(request.title)
         // 自动合并模式下，分片与中间文件全部放在临时工作目录（默认应用缓存），
         // 只把最终 MP4 写入输出目录，避免输出目录出现 video/audio 分片文件夹
@@ -500,6 +600,160 @@ class DownloadEngine(
         }
     }
 
+    /**
+     * 直接视频文件下载：单条流式写入 + Range 断点续传 + 实时字节进度/速度。
+     * 断点文件放在 tempDir（应用私有 filesDir），避免被输出目录清理误删；
+     * 失败或取消时保留 .part，任务卡片「继续下载」可从断点恢复。
+     */
+    private suspend fun downloadDirectFile(
+        request: DownloadRequest,
+        onProgress: (Progress) -> Unit,
+    ): DownloadOutcome {
+        val safeName = sanitizeFileName(request.title)
+        val ext = request.directMediaExt.lowercase()
+            .takeIf { it in DirectMediaDetector.MEDIA_EXTENSIONS } ?: "mp4"
+        request.outputDir.mkdirs()
+        val partDir = request.tempDir ?: request.outputDir
+        partDir.mkdirs()
+        val target = File(request.outputDir, "$safeName.$ext")
+        val part = File(partDir, "direct_${safeName}.$ext.part")
+        val liveTag = if (request.liveStream) " · 直播片段" else ""
+
+        try {
+            onProgress(Progress(Progress.Stage.PARSING, message = "检查文件信息$liveTag"))
+            val probe = DirectMediaDetector.probe(client, request.url, ::requestBuilder)
+            if (!probe.isDirectMedia) {
+                throw IOException("地址已不是可下载的视频文件（可能已失效或需要登录），请重新解析")
+            }
+            val allowResume = probe.acceptRanges
+            var start = if (allowResume && part.exists()) part.length() else 0L
+            val probeTotal = probe.contentLength
+            if (probeTotal > 0L && start >= probeTotal) {
+                start = 0L
+                part.delete()
+            }
+
+            val builder = requestBuilder(probe.finalUrl)
+                .header("Accept", "video/*,audio/*,*/*")
+            if (start > 0L || allowResume) builder.header("Range", "bytes=$start-")
+
+            client.newCall(builder.build()).execute().use { response ->
+                val alreadyComplete = response.code == 416 && start > 0L
+                if (!alreadyComplete && !response.isSuccessful) {
+                    throw httpError(probe.finalUrl, response.code)
+                }
+                if (alreadyComplete) {
+                    // 断点恰好等于文件长度：保留 .part，直接进入完成逻辑
+                    return@use
+                }
+                val append = response.code == 206 && start > 0L
+                if (!append) start = 0L
+                val contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                val rangeTotal = response.header("Content-Range")
+                    ?.substringAfter('/', "")?.toLongOrNull() ?: -1L
+                val totalBytes = maxOf(
+                    rangeTotal,
+                    probeTotal,
+                    if (contentLength > 0L) start + contentLength else 0L,
+                    start,
+                )
+
+                val out = FileOutputStream(part, append)
+                val buffer = ByteArray(64 * 1024)
+                var written = 0L
+                var lastEmitNs = 0L
+                var lastSpeedBytes = start
+                var lastSpeedNs = System.nanoTime()
+                var speedBps = 0L
+
+                fun emit(force: Boolean) {
+                    val now = System.nanoTime()
+                    if (!force && now - lastEmitNs < 120_000_000L) return
+                    val doneBytes = start + written
+                    val deltaNs = now - lastSpeedNs
+                    if (deltaNs >= 300_000_000L) {
+                        val instant = (doneBytes - lastSpeedBytes) * 1_000_000_000L / deltaNs
+                        speedBps = if (speedBps == 0L) instant else (speedBps * 0.4 + instant * 0.6).toLong()
+                        lastSpeedBytes = doneBytes
+                        lastSpeedNs = now
+                    }
+                    val completedKb = (doneBytes / 1024L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    val totalKb = if (totalBytes > 0L) {
+                        (totalBytes / 1024L).coerceAtLeast(completedKb.toLong())
+                            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    } else 0
+                    lastEmitNs = now
+                    onProgress(
+                        Progress(
+                            Progress.Stage.DOWNLOADING,
+                            completedKb,
+                            totalKb,
+                            "下载文件$liveTag",
+                            doneBytes,
+                            totalBytes,
+                            speedBps,
+                            ProgressMeasure.BYTES,
+                        )
+                    )
+                }
+
+                out.use { fileOut ->
+                    response.body.byteStream().use { input ->
+                        emit(force = true)
+                        while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            if (Thread.currentThread().isInterrupted) {
+                                throw kotlinx.coroutines.CancellationException("已取消")
+                            }
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            fileOut.write(buffer, 0, read)
+                            written += read
+                            emit(force = false)
+                        }
+                        fileOut.flush()
+                    }
+                }
+                emit(force = true)
+            }
+
+            if (part.length() == 0L) throw IOException("文件内容为空")
+            if (target.exists() && !target.delete()) throw IOException("无法覆盖已存在的文件: $target")
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
+            }
+            onProgress(
+                Progress(
+                    Progress.Stage.DONE,
+                    1,
+                    1,
+                    target.name + liveTag,
+                    target.length(),
+                    target.length(),
+                    0L,
+                    ProgressMeasure.BYTES,
+                )
+            )
+            return DownloadOutcome(target, ext in DirectMediaDetector.VIDEO_EXTENSIONS)
+        } catch (e: Exception) {
+            // 保留断点文件，用户可在任务卡片点「继续下载」
+            if (e is kotlinx.coroutines.CancellationException) {
+                onProgress(Progress(Progress.Stage.CANCELLED, message = "已取消", measure = ProgressMeasure.BYTES))
+            } else {
+                onProgress(
+                    Progress(
+                        Progress.Stage.FAILED,
+                        message = e.message ?: "下载失败",
+                        measure = ProgressMeasure.BYTES,
+                    )
+                )
+            }
+            throw e
+        }
+    }
+
     private fun isLocalPlaceholder(uri: String): Boolean =
         uri.startsWith(LOCAL_IMPORT_BASE, ignoreCase = true)
 
@@ -671,7 +925,7 @@ class DownloadEngine(
         appendLine("video/playlist.m3u8")
     }
 
-    private fun requestBuilder(rawUrl: String): Request.Builder {
+    internal fun requestBuilder(rawUrl: String): Request.Builder {
         val url = rawUrl.trim().trim('\uFEFF', '"', '\'', '<', '>')
         val baseUrl = url.toHttpUrlOrNull()
             ?: throw IOException("地址格式不正确，请确认是完整的 http(s) 链接")
@@ -710,6 +964,18 @@ class DownloadEngine(
             if (!response.isSuccessful) throw httpError(rawUrl, response.code)
             val finalUrl = response.request.url.toString()
             val contentType = response.header("Content-Type")
+            // 直接视频 / 音频响应：绝不读取正文，只把响应头交给 DirectMediaDetector
+            if (DirectMediaDetector.isDirectMediaContentType(contentType)) {
+                return@use Fetched(
+                    text = "",
+                    finalUrl = finalUrl,
+                    contentType = contentType,
+                    contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L,
+                    isBinaryMedia = true,
+                    extension = DirectMediaDetector.extensionOf(finalUrl)
+                        ?: DirectMediaDetector.extensionOfContentType(contentType),
+                )
+            }
             val bytes = response.body.bytes()
             if (bytes.isEmpty()) throw IOException("服务器返回了空内容")
             var text = String(bytes, Charsets.UTF_8)
