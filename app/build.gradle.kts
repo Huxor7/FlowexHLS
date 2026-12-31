@@ -40,6 +40,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // 沿用 debug 签名证书：与历史发布的 APK 签名一致，可直接覆盖安装升级（release 构建产物仍为混淆瘦身版）
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
