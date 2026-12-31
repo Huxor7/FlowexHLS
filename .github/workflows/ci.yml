@@ -62,8 +62,8 @@ jobs:
       - name: Prepare release assets
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          cp app/build/outputs/apk/release/app-release.apk "析下M3U8-${VERSION}.apk"
-          git archive --format=zip --prefix="XixiaM3U8-${VERSION}/" "v${VERSION}" -o "析下M3U8-${VERSION}-source.zip"
+          cp app/build/outputs/apk/release/app-release.apk "XixiaM3U8-${VERSION}.apk"
+          git archive --format=zip --prefix="XixiaM3U8-${VERSION}/" "v${VERSION}" -o "XixiaM3U8-${VERSION}-source.zip"
 
       - name: Create or update GitHub Release with assets
         env:
@@ -76,6 +76,17 @@ jobs:
               --generate-notes
           fi
           gh release upload "$GITHUB_REF_NAME" \
-            "析下M3U8-${VERSION}.apk" \
-            "析下M3U8-${VERSION}-source.zip" \
+            "XixiaM3U8-${VERSION}.apk" \
+            "XixiaM3U8-${VERSION}-source.zip" \
             --clobber
+          # GitHub 资产文件名仅保留 ASCII，通过 label 在页面显示中文名
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" \
+            --jq '.assets[] | "\(.id) \(.name)"' |
+          while read -r id name; do
+            case "$name" in
+              "XixiaM3U8-${VERSION}.apk") label="析下M3U8-${VERSION}.apk" ;;
+              "XixiaM3U8-${VERSION}-source.zip") label="析下M3U8-${VERSION}-source.zip" ;;
+              *) continue ;;
+            esac
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${id}" -f "label=${label}" >/dev/null
+          done

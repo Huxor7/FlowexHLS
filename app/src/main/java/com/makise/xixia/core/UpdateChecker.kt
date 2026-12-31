@@ -39,7 +39,7 @@ object UpdateChecker {
         .followRedirects(true)
         .build()
 
-    /** 拉取最新 Release 信息；优先匹配 析下M3U8-<version>.apk 资产 */
+    /** 拉取最新 Release 信息；优先匹配 XixiaM3U8-<version>.apk 资产（页面 label 显示为 析下M3U8-<version>.apk） */
     suspend fun fetchLatest(): LatestRelease = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(LATEST_RELEASE_API)
