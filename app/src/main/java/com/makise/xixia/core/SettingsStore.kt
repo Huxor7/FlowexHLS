@@ -19,6 +19,7 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     val autoMerge: Boolean = true,
     val cleanupSegments: Boolean = true,
+    /** 单个下载任务的线程数（分片并发数，1–64） */
     val concurrency: Int = 4,
     /** 同时进行的下载任务数（1–5），超出后排队等待 */
     val maxConcurrentTasks: Int = 2,
@@ -45,7 +46,7 @@ class SettingsStore(private val context: Context) {
             dynamicColor = p[DYNAMIC_COLOR] ?: false,
             autoMerge = p[AUTO_MERGE] ?: true,
             cleanupSegments = p[CLEANUP] ?: true,
-            concurrency = p[CONCURRENCY] ?: 4,
+            concurrency = (p[CONCURRENCY] ?: 4).coerceIn(1, 64),
             maxConcurrentTasks = (p[MAX_CONCURRENT_TASKS] ?: 2).coerceIn(1, 5),
             usePublicDir = p[USE_PUBLIC_DIR] ?: false,
             externalEntryMode = runCatching {
@@ -74,7 +75,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setDynamicColor(enabled: Boolean) = edit(DYNAMIC_COLOR, enabled)
     suspend fun setAutoMerge(enabled: Boolean) = edit(AUTO_MERGE, enabled)
     suspend fun setCleanup(enabled: Boolean) = edit(CLEANUP, enabled)
-    suspend fun setConcurrency(value: Int) = edit(CONCURRENCY, value.coerceIn(1, 32))
+    suspend fun setConcurrency(value: Int) = edit(CONCURRENCY, value.coerceIn(1, 64))
     suspend fun setMaxConcurrentTasks(value: Int) = edit(MAX_CONCURRENT_TASKS, value.coerceIn(1, 5))
     suspend fun setExternalEntryMode(mode: ExternalEntryMode) = edit(EXTERNAL_ENTRY_MODE, mode.name)
     suspend fun setCustomHeaders(headers: CustomHeaders) = edit(CUSTOM_HEADERS, headers.toJson())
@@ -119,7 +120,7 @@ class SettingsStore(private val context: Context) {
             p[DYNAMIC_COLOR] = s.dynamicColor
             p[AUTO_MERGE] = s.autoMerge
             p[CLEANUP] = s.cleanupSegments
-            p[CONCURRENCY] = s.concurrency.coerceIn(1, 32)
+            p[CONCURRENCY] = s.concurrency.coerceIn(1, 64)
             p[MAX_CONCURRENT_TASKS] = s.maxConcurrentTasks.coerceIn(1, 5)
             p[USE_PUBLIC_DIR] = s.usePublicDir
             p[EXTERNAL_ENTRY_MODE] = s.externalEntryMode.name

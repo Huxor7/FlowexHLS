@@ -134,6 +134,7 @@ class PreviewActivity : ComponentActivity() {
         const val EXTRA_LOCAL = "preview_local"
         const val EXTRA_DIRECT = "preview_direct"
         const val EXTRA_DOWNLOAD_URL = "preview_download_url"
+        const val EXTRA_FROM_PREVIEW = "preview_from_preview"
 
         fun start(
             context: Context,
@@ -177,8 +178,15 @@ class PreviewActivity : ComponentActivity() {
             DirectMediaDetector.looksLikeDirectMediaUrl(url)
         val app = application as App
         var playError: String? = null
-        player = createPlayer(context = this, url = url) { message -> playError = message }
-        val exoPlayer = player!!
+        val createdPlayer = runCatching {
+            createPlayer(context = this, url = url) { message -> playError = message }
+        }.getOrElse { err ->
+            com.makise.xixia.core.DiagnosticLog.error("preview", "createPlayer failed: ${err.message}")
+            playError = "播放器初始化失败：${err.message ?: "未知错误"}"
+            ExoPlayer.Builder(this).build()
+        }
+        player = createdPlayer
+        val exoPlayer = createdPlayer
 
         setContent {
             val settings by app.settingsStore.settings.collectAsState(initial = AppSettings())
@@ -203,6 +211,7 @@ class PreviewActivity : ComponentActivity() {
                         startActivity(
                             Intent(this, MainActivity::class.java).apply {
                                 putExtra(EXTRA_DOWNLOAD_URL, downloadUrl)
+                                putExtra(EXTRA_FROM_PREVIEW, true)
                                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                             },
                         )
@@ -225,8 +234,8 @@ class PreviewActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // 退到后台且仍在播放时，拉起 mediaPlayback 前台服务保证音频不断
-        if (player?.isPlaying == true && !isInPictureInPictureMode) {
+        // 仅在「退到后台」而非「关闭返回」时启用后台音频服务，避免销毁路径上 startForeground 与 stopService 竞态崩溃
+        if (!isFinishing && !isDestroyed && player?.isPlaying == true && !isInPictureInPictureMode) {
             PreviewPlaybackService.start(this)
         }
         runCatching { unregisterReceiver(pauseReceiver) }
@@ -235,7 +244,10 @@ class PreviewActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (player?.isPlaying == true && !isInPictureInPictureMode) enterPip()
+        // 返回 / 关闭预览时不进入画中画，避免 PiP 与 finish 冲突
+        if (!isFinishing && !isDestroyed && player?.isPlaying == true && !isInPictureInPictureMode) {
+            enterPip()
+        }
     }
 
     override fun onPictureInPictureModeChanged(
@@ -291,10 +303,11 @@ class PreviewActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        PreviewPlaybackService.stop(this)
-        restoreBrightness()
-        runCatching { player?.release() }
+        val currentPlayer = player
         player = null
+        runCatching { currentPlayer?.release() }
+        runCatching { restoreBrightness() }
+        runCatching { PreviewPlaybackService.stop(this) }
         super.onDestroy()
     }
 }

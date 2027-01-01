@@ -400,7 +400,7 @@ fun SettingsPage(
                 SettingItemRow(
                     icon = Icons.Rounded.DeleteSweep,
                     title = "下载完成后清理缓存",
-                    subtitle = "仅删除临时分片与中间产物，保留已合并的 MP4 / M4A",
+                    subtitle = "仅删除临时分片与封装中间产物，保留 MP4 / M4A；关闭后分片保留在应用私有工作目录",
                     trailing = {
                         Switch(
                             checked = s.cleanupSegments,
@@ -443,20 +443,20 @@ fun SettingsPage(
                 SettingItemRow(
                     icon = Icons.Rounded.Layers,
                     title = "同时下载数",
-                    subtitle = "同时进行的下载任务数量，最多 5 个，超出后自动排队",
+                    subtitle = "同时进行的下载任务数量（1–5），超出后自动排队；与下方的单任务下载线程数不同",
                     currentValue = "${s.maxConcurrentTasks} 个",
                     onClick = { concurrentDialog = true },
                 )
                 var liveConcurrency by remember(s.concurrency) { mutableIntStateOf(s.concurrency) }
                 SettingSliderRow(
                     icon = Icons.Rounded.Speed,
-                    title = "并发分片数",
-                    subtitle = "同时下载的分片数量，上限 32",
+                    title = "下载线程数",
+                    subtitle = "单个任务同时下载的分片线程数，1–64；线程越多，单任务分片下载越快",
                     value = liveConcurrency.toFloat(),
-                    valueRange = 1f..32f,
-                    steps = 31,
-                    valueText = "$liveConcurrency",
-                    onValueChange = { liveConcurrency = it.roundToInt().coerceIn(1, 32) },
+                    valueRange = 1f..64f,
+                    steps = 63,
+                    valueText = "$liveConcurrency 线程",
+                    onValueChange = { liveConcurrency = it.roundToInt().coerceIn(1, 64) },
                     onValueChangeFinished = { vm.setConcurrency(liveConcurrency) },
                 )
                 Row(

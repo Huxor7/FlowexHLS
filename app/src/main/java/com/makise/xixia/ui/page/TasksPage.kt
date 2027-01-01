@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
@@ -70,6 +72,7 @@ private fun formatSpeed(bytesPerSec: Long): String =
 @Composable
 fun TasksPage(vm: MainViewModel) {
     val tasks by vm.tasks.collectAsState()
+    val cancellingAll by vm.cancellingAll.collectAsState()
     val context = LocalContext.current
     val colors = LocalXixiaColors.current
     val design = LocalUiDesign.current
@@ -185,19 +188,30 @@ fun TasksPage(vm: MainViewModel) {
                                 )
                             }
                         }
-                        if (activeCount > 0 || finishedCount > 0) {
+                        if (activeCount > 0 || cancellingAll || finishedCount > 0) {
                             Spacer(Modifier.height(Dimens.Space10))
                             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.Space8)) {
-                                if (activeCount > 0) {
+                                if (activeCount > 0 || cancellingAll) {
                                     AnimatedButton(
                                         onClick = vm::cancelAllTasks,
+                                        enabled = !cancellingAll,
                                         modifier = Modifier.weight(1f).height(Dimens.CompactButtonHeight),
                                         outlined = true,
                                         contentPadding = PaddingValues(horizontal = 8.dp),
                                     ) {
-                                        Icon(Icons.Rounded.Close, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.size(4.dp))
-                                        Text("全部取消", fontSize = 12.sp)
+                                        if (cancellingAll) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(14.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Spacer(Modifier.size(4.dp))
+                                            Text("正在取消", fontSize = 12.sp)
+                                        } else {
+                                            Icon(Icons.Rounded.Close, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.size(4.dp))
+                                            Text("全部取消", fontSize = 12.sp)
+                                        }
                                     }
                                 }
                                 if (finishedCount > 0) {
@@ -222,7 +236,7 @@ fun TasksPage(vm: MainViewModel) {
             item(key = "tasks-empty") {
                 AnimatedListItem(index = 1) {
                     BentoCard {
-                        SectionTitle("暂无任务", "在「下载」页粘贴 m3u8 地址开始")
+                        SectionTitle("暂无任务", "在「下载」页粘贴网页、m3u8 或视频直链开始")
                     }
                 }
             }

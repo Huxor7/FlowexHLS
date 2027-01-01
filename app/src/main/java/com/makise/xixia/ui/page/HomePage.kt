@@ -97,9 +97,13 @@ fun HomePage(
     var renameText by remember { mutableStateOf("") }
 
     LaunchedEffect(previewState) {
-        previewState?.let { pv ->
+        val pv = previewState ?: return@LaunchedEffect
+        // 先消费一次性请求，避免启动失败或重组时重复拉起预览页
+        vm.consumePreviewRequest()
+        runCatching {
             PreviewActivity.start(context, pv.url, pv.title, pv.isLocalPlaylist, pv.isDirectVideo)
-            vm.consumePreviewRequest()
+        }.onFailure {
+            com.makise.xixia.core.DiagnosticLog.error("preview", "start failed: ${it.message}")
         }
     }
 
@@ -167,13 +171,16 @@ fun HomePage(
         item(key = "home-url") {
             AnimatedListItem(index = 1) {
             BentoCard {
-                SectionTitle("播放列表地址", "支持 Master / Media 列表、AES-128、fMP4 与独立音轨")
+                SectionTitle(
+                    "网页或视频地址",
+                    "粘贴网站播放页会自动穿透提取 m3u8；也支持 m3u8 列表与 mp4 / m4v / mov / webm 直链",
+                )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = url,
                     onValueChange = vm::setUrl,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("https://example.com/video/index.m3u8") },
+                    placeholder = { Text("粘贴网页链接、m3u8 地址或视频直链") },
                     leadingIcon = { Icon(Icons.Rounded.Link, null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = {
                         AnimatedIconButton(onClick = {
@@ -449,12 +456,16 @@ fun HomePage(
                 SectionTitle("支持能力")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "• 多码率清晰度与独立音轨选择\n" +
-                        "• AES-128 加密与 EXT-X-BYTERANGE 分片\n" +
-                        "• fMP4 (EXT-X-MAP) 与断点续传\n" +
-                        "• 视频 + 音频无损合并为 MP4，支持仅视频 / 仅音频\n" +
-                        "• 支持导入本地 m3u8 文件与在线预览\n" +
-                        "• 直接下载 mp4 / m4v / mov / webm 等视频文件并断点续传",
+                    "• 粘贴网站播放页自动穿透提取 m3u8 / 视频直链，并读取原网页标题\n" +
+                        "• Master / Media 列表、多码率清晰度与独立音轨自由选择\n" +
+                        "• AES-128 解密、fMP4 (EXT-X-MAP)、EXT-X-BYTERANGE 与直播可见片段提示\n" +
+                        "• 直接下载 mp4 / m4v / mov / webm 视频文件，支持 Range 断点续传\n" +
+                        "• 单任务最高 64 线程分片并发、1–5 个任务排队与多任务通知\n" +
+                        "• MP4 / M4A 本地封装或保留原始分片，另支持本地音视频手动合并\n" +
+                        "• 自定义 Referer / Cookie / 请求头，适配登录态与防盗链源站\n" +
+                        "• 在线预览（画中画、倍速、后台音频）与边下边播后台缓存\n" +
+                        "• Material You 动态取色、AMOLED、界面缩放与悬浮底栏自定义\n" +
+                        "• 设置备份恢复、脱敏诊断与崩溃记录；解析下载全部在本地完成",
                     fontSize = 12.sp,
                     lineHeight = 20.sp,
                     color = colors.onCardSecondary,

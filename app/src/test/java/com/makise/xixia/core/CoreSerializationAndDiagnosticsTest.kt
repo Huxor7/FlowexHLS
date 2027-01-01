@@ -1,6 +1,7 @@
 package com.makise.xixia.core
 
 import android.content.Context
+import com.makise.xixia.data.DownloadEngine
 import com.makise.xixia.data.DownloadForegroundService
 import com.makise.xixia.data.DownloadMode
 import com.makise.xixia.data.DownloadRequest
@@ -142,5 +143,37 @@ class CoreSerializationAndDiagnosticsTest {
         assertTrue(DiagnosticLog.snapshot(context, AppSettings()).contains("最近崩溃"))
         DiagnosticLog.clear()
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun settingsBackupPreserves64Threads() {
+        val original = AppSettings(concurrency = 64, maxConcurrentTasks = 5, cleanupSegments = false)
+        val restored = SettingsBackup.deserialize(SettingsBackup.serialize(original))
+        assertEquals(64, restored?.concurrency)
+        assertEquals(5, restored?.maxConcurrentTasks)
+        assertFalse(restored!!.cleanupSegments)
+
+        val overflow = original.copy(concurrency = 999)
+        assertEquals(64, SettingsBackup.deserialize(SettingsBackup.serialize(overflow))?.concurrency)
+    }
+
+    @Test
+    fun downloadRequestSerializerSupports64Threads() {
+        val req = DownloadRequest(
+            url = "https://example.com/index.m3u8",
+            title = "64 线程",
+            concurrency = 64,
+            outputDir = File("/tmp/out"),
+        )
+        assertEquals(64, DownloadRequestSerializer.fromJson(DownloadRequestSerializer.toJson(req))?.concurrency)
+        val overflow = req.copy(concurrency = 999)
+        assertEquals(64, DownloadRequestSerializer.fromJson(DownloadRequestSerializer.toJson(overflow))?.concurrency)
+    }
+
+    @Test
+    fun defaultClientAllows64ConcurrentRequestsPerHost() {
+        val dispatcher = DownloadEngine.defaultClient().dispatcher
+        assertTrue(dispatcher.maxRequests >= 64)
+        assertTrue(dispatcher.maxRequestsPerHost >= 64)
     }
 }

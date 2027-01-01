@@ -75,7 +75,7 @@ object DiagnosticLog {
         appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("外部跳转范围: ${settings?.externalEntryMode ?: "未知"}")
         appendLine("主题: ${settings?.themeMode ?: "未知"} · 界面缩放: ${settings?.ui?.uiScale ?: 1f}")
-        appendLine("同时下载数: ${settings?.maxConcurrentTasks ?: 2} · 并发分片: ${settings?.concurrency ?: 4}")
+        appendLine("同时下载数: ${settings?.maxConcurrentTasks ?: 2} · 下载线程: ${settings?.concurrency ?: 4}")
         appendLine("输出目录类型: ${if (settings?.usePublicDir == true) "公共下载目录" else "应用私有目录"}")
         if (lastSettingsSummary.isNotBlank()) appendLine("设置摘要: $lastSettingsSummary")
         val crashes = runCatching { crashFile()?.takeIf { it.exists() }?.readText() }.getOrNull()

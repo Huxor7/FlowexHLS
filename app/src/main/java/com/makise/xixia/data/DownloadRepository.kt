@@ -320,7 +320,8 @@ class DownloadRepository(context: Context) {
                     engine.download(request) { progress ->
                         _tasks.update { list ->
                             list.map { t ->
-                                if (t.id == id) t.copy(
+                                // 已立即置为「已取消」的任务不再被迟到的进度回调覆盖
+                                if (t.id == id && t.progress.stage != Progress.Stage.CANCELLED) t.copy(
                                     progress = progress,
                                     canResume = progress.stage in listOf(
                                         Progress.Stage.FAILED,
@@ -388,8 +389,28 @@ class DownloadRepository(context: Context) {
         cancelAllActive()
     }
 
+    /** 立即把活跃任务标记为已取消并中断所有网络连接，UI 不必等待耗时的大量分片/文件清理 */
     fun cancelAllActive() {
-        _tasks.value.filter { it.job?.isActive == true }.forEach { it.job?.cancel() }
+        val activeStages = listOf(
+            Progress.Stage.QUEUED,
+            Progress.Stage.PARSING,
+            Progress.Stage.DOWNLOADING,
+            Progress.Stage.MERGING,
+        )
+        val active = _tasks.value.filter { it.job?.isActive == true || it.progress.stage in activeStages }
+        if (active.isEmpty()) return
+        val activeIds = active.map { it.id }.toSet()
+        _tasks.update { list ->
+            list.map { t ->
+                if (t.id in activeIds) {
+                    t.copy(progress = Progress(Progress.Stage.CANCELLED, message = "已取消"), canResume = true)
+                } else t
+            }
+        }
+        active.forEach { it.job?.cancel() }
+        engine.cancelAll()
+        syncNotification()
+        persist()
     }
 
     /** 清理已完成 / 失败 / 已取消的任务记录，保留文件本体 */

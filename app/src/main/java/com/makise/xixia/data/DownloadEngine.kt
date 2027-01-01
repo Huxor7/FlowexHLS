@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,6 +56,7 @@ data class DownloadRequest(
     val audioIndex: Int? = null,
     val autoMerge: Boolean = true,
     val mode: DownloadMode = DownloadMode.BOTH,
+    /** 单任务下载线程数（分片并发数），1–64 */
     val concurrency: Int = 4,
     val outputDir: File,
     val cleanupSegments: Boolean = true,
@@ -131,6 +133,11 @@ class DownloadEngine(
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            // OkHttp 默认单域名仅 5 个并发请求，会压制 64 线程分片下载；显式放开到 128
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 128
+                maxRequestsPerHost = 128
+            })
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -468,7 +475,7 @@ class DownloadEngine(
                 }
             }
 
-            val sem = Semaphore(request.concurrency.coerceIn(1, 32))
+            val sem = Semaphore(request.concurrency.coerceIn(1, 64))
             coroutineScope {
                 jobs.map { (media, dir) ->
                     async(Dispatchers.IO) {
@@ -566,7 +573,8 @@ class DownloadEngine(
                 } finally {
                     sources.forEach { runCatching { it.close() } }
                 }
-                if (request.cleanupSegments || request.tempDir != null) {
+                // 尊重「下载完成后清理缓存」开关：关闭时保留临时分片供复用，不再因 tempDir 非空强制删除
+                if (request.cleanupSegments) {
                     taskDir.deleteRecursively()
                 }
                 onProgress(

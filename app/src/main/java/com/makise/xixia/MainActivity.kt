@@ -98,8 +98,14 @@ class MainActivity : ComponentActivity() {
                 vm.openExternalUrl(data.toString(), hintTitle, referrer)
             data != null && (data.scheme.equals("content", true) || data.scheme.equals("file", true)) ->
                 vm.openExternalFile(data)
-            intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.isNotBlank() == true ->
-                vm.openExternalUrl(intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)!!, hintTitle, referrer)
+            intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.isNotBlank() == true -> {
+                val downloadUrl = intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)!!
+                val fromPreview = intent.getBooleanExtra(PreviewActivity.EXTRA_FROM_PREVIEW, false)
+                // 立即消费一次性 extra，避免重建或返回时重复解析 / 重复拉起预览
+                intent.removeExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)
+                intent.removeExtra(PreviewActivity.EXTRA_FROM_PREVIEW)
+                vm.openExternalUrl(downloadUrl, hintTitle, referrer, autoPreview = !fromPreview)
+            }
             intent.action == Intent.ACTION_SEND -> {
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 val url = extractUrlFromText(text)

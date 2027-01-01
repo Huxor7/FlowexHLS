@@ -62,7 +62,7 @@ object SettingsBackup {
             dynamicColor = o.optBoolean("dynamicColor", false),
             autoMerge = o.optBoolean("autoMerge", true),
             cleanupSegments = o.optBoolean("cleanupSegments", true),
-            concurrency = o.optInt("concurrency", 4).coerceIn(1, 32),
+            concurrency = o.optInt("concurrency", 4).coerceIn(1, 64),
             maxConcurrentTasks = o.optInt("maxConcurrentTasks", 2).coerceIn(1, 5),
             usePublicDir = o.optBoolean("usePublicDir", false),
             externalEntryMode = enumOf<ExternalEntryMode>(

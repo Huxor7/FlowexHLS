@@ -42,7 +42,7 @@ object DownloadRequestSerializer {
                 autoMerge = obj.optBoolean("autoMerge", true),
                 mode = runCatching { DownloadMode.valueOf(obj.optString("mode", "BOTH")) }
                     .getOrDefault(DownloadMode.BOTH),
-                concurrency = obj.optInt("concurrency", 4).coerceIn(1, 32),
+                concurrency = obj.optInt("concurrency", 4).coerceIn(1, 64),
                 outputDir = File(obj.optString("outputDir").ifBlank { "." }),
                 cleanupSegments = obj.optBoolean("cleanupSegments", true),
                 sourceText = obj.opt("sourceText")?.takeIf { it != JSONObject.NULL }?.toString(),

@@ -133,3 +133,11 @@
 - **请求头统一注入**：`CustomHeaders` / `ActiveRequestHeaders` 为 `DownloadEngine.requestBuilder`、`PreviewSizeEstimator` 与 Media3 `DefaultHttpDataSource` 提供一致的请求头；自定义 Referer 优先于自动 Referer，协议头（Host / Content-Length 等）自动忽略。
 - **本地崩溃记录**：`DiagnosticLog` 在保留内存日志的同时，将未捕获异常脱敏落盘到应用私有 `filesDir/crashes.log`（最多 3 次），并纳入「反馈问题 → 复制脱敏诊断信息」；不联网、不接入第三方统计。
 - **正式发布签名**：release 改用专用 keystore（环境变量注入，不入库；CI 支持 Repository Secrets），3.0.0 及更早版本升级需先导出设置、卸载后重装并导入恢复。
+
+## 17. 3.2.0 补充
+
+- **解析卡片文案**：输入框标题改为「网页或视频地址」，说明粘贴网站播放页会自动穿透提取 m3u8，也支持 m3u8 列表与 mp4 / m4v / mov / webm 直链；占位提示改为「粘贴网页链接、m3u8 地址或视频直链」。首页「支持能力」按 3.2.0 能力全量重写。
+- **下载线程数与同时下载数区分**：设置页「同时下载数」保留 1–5（任务级并行），「并发分片数」改名「下载线程数」并提升至 1–64（单任务分片并行，`SettingSliderRow` 1f..64f / 63 steps）；OkHttp Dispatcher 单域名上限同步提升至 128；设置备份与任务请求序列化同步 64 上限。
+- **全部取消即时反馈**：`TasksPage` 总览条按钮在 `MainViewModel.cancellingAll` 为 true 时显示旋转 `CircularProgressIndicator` +「正在取消」并禁用重复点击；`DownloadRepository.cancelAllActive()` 立即把活跃任务置为 CANCELLED 并中断全部 OkHttp 请求，迟到进度回调不再覆盖取消态。
+- **新图标**：去掉源图外围黑色，深蓝渐变自适应背景 + 浅蓝三道切口场记板前景（108dp 安全区），生成各 mipmap 密度无黑边图标与单色图标。
+- **预览返回稳定性**：`PreviewActivity` 仅在非 finishing 且真正退到后台时启动 `mediaPlayback` 服务、仅非 finishing 时进入画中画；播放器初始化与服务启动增加异常兜底；`HomePage` 先消费一次性预览请求再启动预览。

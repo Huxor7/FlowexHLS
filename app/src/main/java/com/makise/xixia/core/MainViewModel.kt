@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -123,7 +124,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resolve(hintTitle: String? = null, referrer: String? = null) {
         val target = url.value.trim()
         if (target.isEmpty()) {
-            parseError.value = "请输入 m3u8 或视频地址"
+            parseError.value = "请输入网页、m3u8 或视频直链"
             return
         }
         parseJob?.cancel()
@@ -284,7 +285,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val target = url.value.trim()
         if (target.isEmpty()) {
-            parseError.value = "请先输入 m3u8 地址或导入 m3u8 文件"
+            parseError.value = "请先输入网页、m3u8 或视频直链，或导入本地 m3u8"
             return
         }
         if (parsing.value) return
@@ -335,9 +336,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * @param hintTitle 外部带来的页面标题（浏览器标签页标题等）
      * @param referrer 来源页面地址，用于在标题缺失时读取原网站当前页面的标题
      */
-    fun openExternalUrl(target: String, hintTitle: String? = null, referrer: String? = null) {
+    fun openExternalUrl(
+        target: String,
+        hintTitle: String? = null,
+        referrer: String? = null,
+        autoPreview: Boolean = true,
+    ) {
         setUrl(target)
-        previewAfterResolve = true
+        previewAfterResolve = autoPreview
         resolve(hintTitle, referrer)
     }
 
@@ -412,7 +418,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun resetMerge() = repository.resetMerge()
     fun cancelTask(id: String) = repository.cancel(id)
     fun resumeTask(id: String) { repository.resume(id) }
-    fun cancelAllTasks() = repository.cancelAllActive()
+    /** 「全部取消」即时反馈状态：按下后立即显示「正在取消」，收尾完成后自动复位 */
+    val cancellingAll = MutableStateFlow(false)
+
+    fun cancelAllTasks() {
+        if (cancellingAll.value) return
+        cancellingAll.value = true
+        repository.cancelAllActive()
+        viewModelScope.launch {
+            var waited = 0
+            while (waited < 2000 && repository.tasks.value.any { it.job?.isActive == true }) {
+                delay(80)
+                waited += 80
+            }
+            delay(120)
+            cancellingAll.value = false
+        }
+    }
     fun clearFinishedTasks() = repository.clearFinishedTasks()
     fun removeTask(id: String) = repository.remove(id)
     fun deleteTask(id: String, deleteFile: Boolean) = repository.deleteTask(id, deleteFile)

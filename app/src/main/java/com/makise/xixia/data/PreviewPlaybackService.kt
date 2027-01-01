@@ -34,13 +34,19 @@ class PreviewPlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        createChannel(this)
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            buildNotification(this),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        )
+        val started = runCatching {
+            createChannel(this)
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(this),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            )
+        }.isSuccess
+        if (!started) {
+            stopSelf()
+            return
+        }
         runCatching { registerReceiver(pauseReceiver, IntentFilter(ACTION_STOP_PLAYBACK)) }
     }
 
