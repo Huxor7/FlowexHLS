@@ -116,7 +116,7 @@ fun FloatingNavigationBar(
     }
 
     if (splitIcons) {
-        BoxWithConstraints(
+        Box(
             modifier = modifier
                 .fillMaxWidth()
                 .height(maxOf(Dimens.FloatingNavHeight, splitIconSize + 12.dp))

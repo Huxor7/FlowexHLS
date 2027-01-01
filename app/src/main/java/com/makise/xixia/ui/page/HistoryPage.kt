@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,7 +81,8 @@ fun HistoryPage(
     val design = LocalUiDesign.current
     val entries by vm.parseHistory.collectAsState()
     val tasks by vm.tasks.collectAsState()
-    val formatter = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) { SimpleDateFormat("MM-dd HH:mm", locale) }
     var query by remember { mutableStateOf("") }
     var cleanupMode by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -410,21 +412,23 @@ fun HistoryPage(
                                 maxLines = 1,
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (downloaded) "已下载" else "未下载",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (downloaded) MaterialTheme.colorScheme.primary else colors.onCardSecondary,
-                            modifier = Modifier
-                                .background(
-                                    if (downloaded) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    MaterialTheme.shapes.small,
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            maxLines = 1,
-                        )
+                        if (!cleanupMode) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (downloaded) "已下载" else "未下载",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (downloaded) MaterialTheme.colorScheme.primary else colors.onCardSecondary,
+                                modifier = Modifier
+                                    .background(
+                                        if (downloaded) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        MaterialTheme.shapes.small,
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                maxLines = 1,
+                            )
+                        }
                         Spacer(Modifier.width(2.dp))
                         AnimatedIconButton(onClick = { deleteSingle(entry) }) {
                             Icon(

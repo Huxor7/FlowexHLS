@@ -36,7 +36,8 @@ fun XixiaTheme(
 
     // 壁纸主色属于跨进程调用，按开关缓存，避免高频重组重复查询
     val wallpaperSeed = remember(settings.dynamicColor) {
-        if (settings.dynamicColor) {
+        // getWallpaperColors 需要 API 27+，Android 8.0 上直接回退到自定义种子色
+        if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             runCatching {
                 WallpaperManager.getInstance(context)
                     .getWallpaperColors(WallpaperManager.FLAG_SYSTEM)

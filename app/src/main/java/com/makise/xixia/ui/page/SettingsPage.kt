@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import java.util.Locale
 import com.makise.xixia.BuildConfig
 import com.makise.xixia.core.DiagnosticLog
 import com.makise.xixia.core.ExternalEntryMode
@@ -133,7 +134,7 @@ fun SettingsPage(
     LaunchedEffect(cacheFreed) {
         cacheFreed?.let { freed ->
             val mb = freed / (1024.0 * 1024.0)
-            val text = if (freed > 0) String.format("已清理缓存 %.2f MB，已合并的文件保留", mb) else "缓存已是空的"
+            val text = if (freed > 0) String.format(Locale.getDefault(), "已清理缓存 %.2f MB，已合并的文件保留", mb) else "缓存已是空的"
             Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
             vm.consumeCacheClearedEvent()
         }
@@ -520,7 +521,7 @@ fun SettingsPage(
                 SettingItemRow(
                     icon = Icons.Rounded.Key,
                     title = "自定义请求头",
-                    subtitle = "为需要鉴权或防盗链的源站设置 Referer、Cookie 与请求头；仅本机保存，不随设置备份导出",
+                    subtitle = "为需要鉴权或防盗链的源站设置 Referer、Cookie、适用域名与请求头；仅本机保存，不随设置备份导出",
                     currentValue = if (s.customHeaders.isEmpty) "未设置" else "已启用",
                     onClick = { headersDialog = true },
                 )

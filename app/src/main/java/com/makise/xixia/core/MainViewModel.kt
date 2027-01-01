@@ -10,6 +10,7 @@ import com.makise.xixia.App
 import com.makise.xixia.data.DownloadEngine
 import com.makise.xixia.data.DownloadMode
 import com.makise.xixia.data.DownloadRequest
+import com.makise.xixia.data.DownloadTask
 import com.makise.xixia.data.MergeState
 import com.makise.xixia.data.Progress
 import com.makise.xixia.data.ResolvedSource
@@ -236,10 +237,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             (importedName.value ?: current.title).removeSuffix(".m3u8").removeSuffix(".M3U8")
         } else current.title
         val title = fileName.value?.trim()?.takeIf { it.isNotBlank() } ?: defaultTitle
-        val variantUrl = if (current.variants.isNotEmpty()) {
+        val mode = downloadMode.value
+        // 仅音频且存在独立音轨时，不需要也不应再解析视频子列表
+        val audioOnlyWithTrack = mode == DownloadMode.AUDIO_ONLY && current.audios.isNotEmpty()
+        val variantUrl = if (current.variants.isNotEmpty() && !audioOnlyWithTrack) {
             current.variants[selectedVariant.value.coerceIn(0, current.variants.lastIndex)].uri
         } else null
-        val mode = downloadMode.value
         val selectedAudioIndex = selectedAudio.value
         val audioUrl = when {
             mode == DownloadMode.VIDEO_ONLY -> null
@@ -439,6 +442,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearFinishedTasks() = repository.clearFinishedTasks()
     fun removeTask(id: String) = repository.remove(id)
     fun deleteTask(id: String, deleteFile: Boolean) = repository.deleteTask(id, deleteFile)
+    fun hasTemporaryFiles(task: DownloadTask): Boolean = repository.hasTemporaryFiles(task)
 
     /** 导出当前设置到备份文件 */
     fun exportSettings(context: Context): File? =
@@ -452,6 +456,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val parsed = SettingsBackup.deserialize(raw) ?: return false
         settingsStore.replaceAll(parsed)
         ExternalEntryController.apply(appContext, parsed.externalEntryMode)
+        // 恢复后立即同步运行期状态：同时下载数、公共输出目录（否则开关显示与实际写入目录不一致）
+        repository.setMaxConcurrentTasks(parsed.maxConcurrentTasks)
+        repository.refreshHistory(parsed.usePublicDir)
         DiagnosticLog.info("settings", "restored from backup")
         return true
     }

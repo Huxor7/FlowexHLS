@@ -90,6 +90,7 @@ fun TasksPage(vm: MainViewModel) {
 
     pendingDelete?.let { task ->
         val hasFile = task.output?.exists() == true
+        val hasTemp = remember(task.id, task.progress.stage) { vm.hasTemporaryFiles(task) }
         Dialog(onDismissRequest = { pendingDelete = null }) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -106,7 +107,7 @@ fun TasksPage(vm: MainViewModel) {
                     )
                     Spacer(Modifier.height(Dimens.Space8))
                     Text(
-                        "「${task.title}」\n选择仅删除任务记录，还是同时删除已下载的文件。",
+                        "「${task.title}」\n选择仅删除任务记录，还是同时删除${if (hasFile) "已下载的文件" else "下载缓存文件"}。",
                         fontSize = 13.sp,
                         lineHeight = 20.sp,
                         color = colors.onCardSecondary,
@@ -121,6 +122,14 @@ fun TasksPage(vm: MainViewModel) {
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("删除文件与记录") }
+                        } else if (hasTemp) {
+                            AnimatedButton(
+                                onClick = {
+                                    vm.deleteTask(task.id, deleteFile = true)
+                                    pendingDelete = null
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("删除任务与缓存文件") }
                         }
                         AnimatedButton(
                             onClick = {

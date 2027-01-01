@@ -20,7 +20,6 @@ object DiagnosticLog {
     private const val CRASH_FILE = "crashes.log"
     private const val MAX_CRASH_RECORDS = 3
     private val lines = ConcurrentLinkedQueue<String>()
-    private val timeFormat = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
     private var installed = false
     private var appContext: Context? = null
 
@@ -47,7 +46,7 @@ object DiagnosticLog {
     internal fun persistCrash(stack: String) {
         runCatching {
             val file = crashFile() ?: return
-            val block = "=== ${timeFormat.format(Date())} ===\n${redact(stack).trim()}\n"
+            val block = "=== ${timestamp()} ===\n${redact(stack).trim()}\n"
             val existing = if (file.exists()) file.readText() else ""
             val blocks = (block + "\n" + existing)
                 .split(Regex("(?=^=== )", RegexOption.MULTILINE))
@@ -61,10 +60,13 @@ object DiagnosticLog {
     }
 
     fun log(tag: String, message: String) {
-        val entry = "[${timeFormat.format(Date())}] [$tag] ${redact(message)}"
+        val entry = "[${timestamp()}] [$tag] ${redact(message)}"
         lines.add(entry)
         while (lines.size > MAX_LINES) lines.poll()
     }
+
+    /** 每次按当前系统语言格式化时间，避免静态 SimpleDateFormat 在切换语言后仍用旧 Locale */
+    private fun timestamp(): String = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
 
     fun info(tag: String, message: String) = log(tag, message)
     fun error(tag: String, message: String) = log(tag, message)
@@ -103,8 +105,11 @@ object DiagnosticLog {
             .replace(out, "$1[已隐藏]")
         // Bearer / Basic 认证头
         out = Regex("(?i)(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+").replace(out, "$1 [已隐藏]")
-        // Cookie 与自定义鉴权请求头
-        out = Regex("(?i)((?:Cookie|Authorization|X-[A-Za-z0-9-]*(?:Token|Auth|Key|Secret))\\s*[:=]\\s*)[^\\s,;\"']+")
+        // Cookie 可能包含多组 name=value，整段隐藏到下一个请求头/行尾，避免第二组泄漏
+        out = Regex("(?i)(Cookie\\s*[:=]\\s*)[^\\r\\n]*?(?=\\s+[A-Za-z][A-Za-z0-9-]*\\s*:|$)")
+            .replace(out, "$1[已隐藏]")
+        // 自定义鉴权请求头
+        out = Regex("(?i)((?:Authorization|X-[A-Za-z0-9-]*(?:Token|Auth|Key|Secret))\\s*[:=]\\s*)[^\\s,;\"']+")
             .replace(out, "$1[已隐藏]")
         // 本机用户目录（/storage/emulated/0/... 保留，/Users/<name>/ 归一化）
         out = Regex("/Users/[^/\\s]+/").replace(out, "/Users/[用户]/")

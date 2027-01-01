@@ -45,10 +45,12 @@ class CustomHeadersTest {
             referer = "https://site.example/watch/",
             cookie = "uid=7; sid=abc",
             extra = mapOf("Authorization" to "Bearer xyz", "Host" to "bad", "X-Flag" to "1"),
+            hosts = "site.example, cdn.site.example",
         )
         val restored = CustomHeaders.fromJson(headers.toJson())
         assertEquals("https://site.example/watch/", restored.referer)
         assertEquals("uid=7; sid=abc", restored.cookie)
+        assertEquals("site.example, cdn.site.example", restored.hosts)
         assertEquals("Bearer xyz", restored.extra["Authorization"])
         assertEquals("1", restored.extra["X-Flag"])
         assertFalse(restored.extra.containsKey("Host"))
@@ -97,6 +99,43 @@ class CustomHeadersTest {
         assertEquals("https://cdn.example.com:8443/", request.header("Referer"))
         assertEquals("sid=1", request.header("Cookie"))
         assertNull(request.header("Authorization"))
+    }
+
+    @Test
+    fun hostAllowListRestrictsCookieAndExtraHeadersButNotRefererOrUserAgent() {
+        ActiveRequestHeaders.update(
+            CustomHeaders(
+                referer = "https://site.example/watch",
+                cookie = "sid=secret",
+                extra = mapOf("Authorization" to "Bearer abc", "User-Agent" to "CustomUA/1.0"),
+                hosts = "site.example, cdn.example.com",
+            ),
+        )
+        fun build(url: String): Request = Request.Builder().url(url).let {
+            ActiveRequestHeaders.apply(it, it.build().url)
+            it.build()
+        }
+
+        val allowed = build("https://cdn.example.com/seg0.ts")
+        assertEquals("sid=secret", allowed.header("Cookie"))
+        assertEquals("Bearer abc", allowed.header("Authorization"))
+        assertEquals("https://site.example/watch", allowed.header("Referer"))
+        assertEquals("CustomUA/1.0", allowed.header("User-Agent"))
+
+        val blocked = build("https://tracker.evil.test/seg0.ts")
+        assertNull("非白名单域名不应收到 Cookie", blocked.header("Cookie"))
+        assertNull("非白名单域名不应收到 Authorization", blocked.header("Authorization"))
+        assertEquals("Referer 仍按配置发送", "https://site.example/watch", blocked.header("Referer"))
+        assertEquals("User-Agent 不是凭证，始终生效", "CustomUA/1.0", blocked.header("User-Agent"))
+
+        val props = ActiveRequestHeaders.media3Properties("https://tracker.evil.test/seg0.ts")
+        assertNull("播放器请求也不应带 Cookie", props["Cookie"])
+        assertNull(props["Authorization"])
+        assertEquals("https://site.example/watch", props["Referer"])
+        assertEquals("sid=secret", ActiveRequestHeaders.media3Properties("https://cdn.example.com/a.m3u8")["Cookie"])
+        assertFalse(CustomHeaders(hosts = "site.example").allowsHost("notsite.example"))
+        assertTrue(CustomHeaders(hosts = "site.example").allowsHost("a.site.example"))
+        assertTrue("白名单为空时保持兼容", CustomHeaders().allowsHost("anything.test"))
     }
 
     @Test

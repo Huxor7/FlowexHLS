@@ -1,12 +1,15 @@
 package com.makise.xixia.core
 
 import android.content.Context
+import android.net.Uri
+import com.makise.xixia.App
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import com.makise.xixia.data.DownloadEngine
 import com.makise.xixia.data.DownloadForegroundService
 import com.makise.xixia.data.DownloadMode
 import com.makise.xixia.data.DownloadRequest
+import com.makise.xixia.data.DownloadRepository
 import com.makise.xixia.data.DownloadRequestSerializer
 import com.makise.xixia.data.DownloadTask
 import com.makise.xixia.data.Progress
@@ -105,6 +108,16 @@ class CoreSerializationAndDiagnosticsTest {
         assertFalse(out.contains("bob"))
         assertTrue(out.contains("title=Movie"))
         assertTrue(out.contains("[已隐藏]"))
+    }
+
+    @Test
+    fun diagnosticLogRedactsAllCookieValuesOnly() {
+        val out = DiagnosticLog.redact("Cookie: sid=abc123; uid=7; token=xyz789 X-Request-Id: 99")
+        assertFalse("Cookie 第一组值不应泄漏", out.contains("abc123"))
+        assertFalse("Cookie 第二组值不应泄漏", out.contains("uid=7"))
+        assertFalse("Cookie 第三组值不应泄漏", out.contains("xyz789"))
+        assertTrue(out.contains("Cookie: [已隐藏]"))
+        assertTrue("Cookie 之后的其他字段应保留", out.contains("X-Request-Id: 99"))
     }
 
     @Test
@@ -216,5 +229,35 @@ class CoreSerializationAndDiagnosticsTest {
 
         store.clear()
         assertTrue(store.history.first().isEmpty())
+    }
+
+    @Test
+    fun clearDownloadCacheRemovesIdleWorkAndLegacyCache() {
+        val repo = DownloadRepository(RuntimeEnvironment.getApplication())
+        val downloadWork = File(repo.workDir(), "download_work").apply { mkdirs() }
+        val idleDir = File(downloadWork, "idle_task/video").apply { mkdirs() }
+        val seg = File(idleDir, "seg_0000.ts").apply { writeBytes(ByteArray(1024)) }
+        val part = File(downloadWork, "direct_idle_task.mp4.part").apply { writeBytes(ByteArray(512)) }
+        val legacyDir = File(RuntimeEnvironment.getApplication().cacheDir, "download/old").apply { mkdirs() }
+        val legacyFile = File(legacyDir, "x.bin").apply { writeBytes(ByteArray(256)) }
+
+        val freed = repo.clearDownloadCache()
+
+        assertTrue("应统计并释放缓存字节，实际 $freed", freed >= 1024 + 512 + 256)
+        assertFalse("空闲任务的临时分片目录应被清理", idleDir.parentFile!!.exists())
+        assertFalse("空闲任务直链 .part 应被清理", part.exists())
+        assertFalse("旧版 cacheDir/download 应被清理", legacyFile.exists())
+    }
+
+    @Test
+    fun restoreSettingsRefreshesRepositoryRuntimeState() = runBlocking {
+        val app = RuntimeEnvironment.getApplication() as App
+        val vm = MainViewModel(app)
+        val json = SettingsBackup.serialize(
+            AppSettings(usePublicDir = true, maxConcurrentTasks = 5, concurrency = 64)
+        )
+        val file = File(app.cacheDir, "settings-backup-test.json").apply { writeText(json) }
+        assertTrue("备份恢复应成功", vm.restoreSettings(Uri.fromFile(file)))
+        assertTrue("恢复后公共目录设置应立即同步到 repository", app.repository.usesPublicDir())
     }
 }

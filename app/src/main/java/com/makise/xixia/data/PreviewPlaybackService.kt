@@ -47,7 +47,15 @@ class PreviewPlaybackService : Service() {
             stopSelf()
             return
         }
-        runCatching { registerReceiver(pauseReceiver, IntentFilter(ACTION_STOP_PLAYBACK)) }
+        // Android 14+ 对非系统广播强制要求显式声明导出范围；本广播仅应用内使用
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                pauseReceiver,
+                IntentFilter(ACTION_STOP_PLAYBACK),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { stopSelf() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY

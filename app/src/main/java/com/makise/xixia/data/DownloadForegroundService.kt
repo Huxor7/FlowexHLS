@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -111,14 +112,23 @@ class DownloadForegroundService : Service() {
                 return
             }
             start(context)
-            runCatching {
-                manager.notify(SUMMARY_NOTIFICATION_ID, buildSummaryNotification(context, active))
-            }
-            // 仅一个任务时汇总通知本身即是该任务通知，避免重复推送
-            if (active.size <= 1) return
-            active.forEach { task ->
-                val nid = taskNotificationId(task.id)
-                runCatching { manager.notify(nid, buildTaskNotification(context, task)) }
+            // Android 13+ 需要运行时通知权限；内联判断便于 Lint 确认权限守卫
+            val canPostNotification = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+            if (canPostNotification) {
+                runCatching {
+                    manager.notify(SUMMARY_NOTIFICATION_ID, buildSummaryNotification(context, active))
+                }
+                // 仅一个任务时汇总通知本身即是该任务通知，避免重复推送
+                if (active.size > 1) {
+                    active.forEach { task ->
+                        val nid = taskNotificationId(task.id)
+                        runCatching { manager.notify(nid, buildTaskNotification(context, task)) }
+                    }
+                }
             }
         }
 

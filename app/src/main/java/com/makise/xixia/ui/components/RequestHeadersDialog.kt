@@ -61,6 +61,7 @@ fun RequestHeadersDialog(
     var referer by remember { mutableStateOf(current.referer) }
     var cookie by remember { mutableStateOf(current.cookie) }
     var extraText by remember { mutableStateOf(CustomHeaders.formatLines(current.extra)) }
+    var hosts by remember { mutableStateOf(current.hosts) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -140,6 +141,24 @@ fun RequestHeadersDialog(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = hosts,
+                    onValueChange = { hosts = it },
+                    label = { Text("适用域名（建议填写）") },
+                    placeholder = { Text("example.com, cdn.example.com") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Cookie 与其他自定义请求头只发送给这里填写的域名及其子域，多个用逗号分隔；留空则对所有请求生效。Referer 与 User-Agent 不受此限制。",
+                    fontSize = 11.sp,
+                    color = colors.onCardSecondary,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.height(18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -150,6 +169,7 @@ fun RequestHeadersDialog(
                             referer = ""
                             cookie = ""
                             extraText = ""
+                            hosts = ""
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -167,6 +187,7 @@ fun RequestHeadersDialog(
                                     referer = referer.trim(),
                                     cookie = cookie.trim(),
                                     extra = CustomHeaders.parseLines(extraText),
+                                    hosts = hosts.trim(),
                                 ),
                             )
                             onDismiss()

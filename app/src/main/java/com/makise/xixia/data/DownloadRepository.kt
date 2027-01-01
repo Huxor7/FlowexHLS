@@ -142,6 +142,9 @@ class DownloadRepository(context: Context) {
         scope.launch { applyHistory() }
     }
 
+    /** 当前运行期使用的输出目录类型（供测试与诊断确认设置是否已生效） */
+    internal fun usesPublicDir(): Boolean = usePublicDir
+
     /** 合并「持久化记录 + 输出目录中实际存在的文件 + 内存中尚未落盘的任务」 */
     private fun applyHistory() {
         val merged = LinkedHashMap<String, DownloadTask>()
@@ -269,7 +272,7 @@ class DownloadRepository(context: Context) {
     }
 
     /** 启动下载并拉起前台服务，保证后台与锁屏时持续下载；超过同时下载数的任务排队等待 */
-    fun start(request: DownloadRequest): String = startInternal(request, UUID.randomUUID().toString())
+    fun start(request: DownloadRequest): String = startInternal(request, UUID.randomUUID().toString(), cleanWork = true)
 
     /** 从持久化的原始请求恢复中断 / 失败 / 已取消的任务，断点文件继续复用 */
     fun resume(id: String): String? {
@@ -297,7 +300,7 @@ class DownloadRepository(context: Context) {
         )
     }
 
-    private fun startInternal(request: DownloadRequest, id: String): String {
+    private fun startInternal(request: DownloadRequest, id: String, cleanWork: Boolean = false): String {
         val queued = DownloadTask(
             id = id,
             title = request.title,
@@ -317,7 +320,9 @@ class DownloadRepository(context: Context) {
                 acquired = true
                 // 下载引擎内部有阻塞网络请求，必须切换到 IO 线程，否则会触发 NetworkOnMainThreadException
                 val outcome = withContext(Dispatchers.IO) {
-                    engine.download(request) { progress ->
+                    // 新任务从干净的工作目录开始，避免复用同名旧任务遗留的分片；resume 时保留断点
+                    if (cleanWork) cleanupStaleWork(request)
+                    engine.download(request.copy(taskId = id)) { progress ->
                         _tasks.update { list ->
                             list.map { t ->
                                 // 已立即置为「已取消」的任务不再被迟到的进度回调覆盖
@@ -330,7 +335,7 @@ class DownloadRepository(context: Context) {
                                 ) else t
                             }
                         }
-                        syncNotification()
+                        syncNotification(force = false)
                     }
                 }
                 val liveTag = if (request.liveStream) " · 直播片段" else ""
@@ -375,8 +380,18 @@ class DownloadRepository(context: Context) {
         return id
     }
 
-    /** 把当前所有任务状态同步给前台服务，用于汇总通知与逐任务通知 */
-    private fun syncNotification() {
+    @Volatile
+    private var lastProgressNotifyAt = 0L
+
+    /**
+     * 把当前所有任务状态同步给前台服务，用于汇总通知与逐任务通知。
+     * 进度回调频率约 120ms，通知栏会被系统限流，连续进度更新最多每 400ms 刷新一次；
+     * 任务开始/完成/失败/取消等状态变化仍用 force=true 立即同步。
+     */
+    private fun syncNotification(force: Boolean = true) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastProgressNotifyAt < 400L) return
+        lastProgressNotifyAt = now
         DownloadForegroundService.sync(appContext, _tasks.value)
     }
 
@@ -430,6 +445,8 @@ class DownloadRepository(context: Context) {
 
     fun cancel(id: String) {
         val task = _tasks.value.firstOrNull { it.id == id } ?: return
+        // 先中断该任务正在阻塞的 OkHttp 请求（不影响其他并行任务），再取消协程
+        engine.cancelTask(id)
         task.job?.cancel()
         _tasks.update { list ->
             list.map {
@@ -449,29 +466,84 @@ class DownloadRepository(context: Context) {
     }
 
     /**
-     * 删除任务：取消进行中的任务；[deleteFile] 为 true 时同时删除已生成的文件。
+     * 删除任务：取消进行中的任务；[deleteFile] 为 true 时同时删除已生成的文件与临时分片/断点。
+     * 「仅删除记录」不动磁盘，临时文件可通过「清理下载缓存」回收。
      */
     fun deleteTask(id: String, deleteFile: Boolean) {
         val task = _tasks.value.firstOrNull { it.id == id } ?: return
-        if (deleteFile) {
-            task.job?.cancel()
-            task.output?.let { file -> runCatching { if (file.exists()) file.delete() } }
-        }
+        engine.cancelTask(id)
+        task.job?.cancel()
         _tasks.update { list -> list.filterNot { it.id == id } }
         persist()
+        if (deleteFile) {
+            task.output?.let { file -> runCatching { if (file.exists()) file.delete() } }
+            cleanupTaskWork(task)
+        }
+        syncNotification()
     }
 
-    /** 清理下载缓存（临时分片、封装中间文件等），保留进行中任务与已完成的输出文件 */
+    /** 任务名对应的临时工作目录或直链 .part 断点是否仍存在 */
+    fun hasTemporaryFiles(task: DownloadTask): Boolean = runCatching {
+        val name = DownloadEngine.sanitizeFileName(task.request?.title ?: task.title)
+        val root = File(workDir(), "download_work")
+        File(root, name).exists() || partFiles(root, name).isNotEmpty()
+    }.getOrDefault(false)
+
+    private fun partFiles(root: File, name: String): List<File> = root.listFiles()
+        ?.filter { it.isFile && it.name.startsWith("direct_$name.") && it.name.endsWith(".part") }
+        .orEmpty()
+
+    /** 当前有活跃下载任务占用的工作目录名，清理时需跳过 */
+    private fun busyWorkNames(): Set<String> = _tasks.value
+        .filter { it.job?.isActive == true }
+        .mapNotNull { it.request?.title?.let(DownloadEngine::sanitizeFileName) }
+        .toSet()
+
+    /** 新任务启动前清理同名旧任务遗留的分片与断点，避免错误复用旧分片 */
+    private fun cleanupStaleWork(request: DownloadRequest) {
+        runCatching {
+            val name = DownloadEngine.sanitizeFileName(request.title)
+            val root = File(workDir(), "download_work")
+            val busy = busyWorkNames()
+            if (name in busy) return@runCatching
+            File(root, name).takeIf { it.exists() }?.deleteRecursively()
+            partFiles(root, name).forEach { it.delete() }
+        }
+    }
+
+    /** 删除指定任务的临时分片与直链断点；若仍有同名活跃任务则跳过 */
+    private fun cleanupTaskWork(task: DownloadTask) {
+        runCatching {
+            val name = DownloadEngine.sanitizeFileName(task.request?.title ?: task.title)
+            if (name in busyWorkNames()) return@runCatching
+            val root = File(workDir(), "download_work")
+            File(root, name).takeIf { it.exists() }?.deleteRecursively()
+            partFiles(root, name).forEach { it.delete() }
+        }
+    }
+
+    /** 清理下载缓存（临时分片、封装中间文件与直链断点），保留进行中任务与已完成的输出文件 */
     fun clearDownloadCache(): Long {
         var freed = 0L
-        val busy = _tasks.value.filter { it.job?.isActive == true }
-            .mapNotNull { it.request?.title?.let(DownloadEngine::sanitizeFileName) }.toSet()
+        val busy = busyWorkNames()
+        val workRoot = File(workDir(), "download_work")
         runCatching {
+            // 当前工作目录：仅清理非活跃任务的分片目录与 .part 断点
+            workRoot.listFiles()?.forEach { entry ->
+                val isBusy = if (entry.name.startsWith("direct_")) {
+                    busy.any { entry.name.startsWith("direct_$it.") }
+                } else {
+                    entry.name in busy
+                }
+                if (isBusy) return@forEach
+                freed += entry.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+                entry.deleteRecursively()
+            }
+            // 旧版遗留在工作根目录与 cacheDir/download 的条目
             listOf(workDir(), File(appContext.cacheDir, "download")).forEach { root ->
                 if (!root.exists()) return@forEach
                 root.listFiles()?.forEach { entry ->
-                    if (entry.name == "download_work" && entry.isDirectory) return@forEach
-                    if (entry.name in busy) return@forEach
+                    if (entry.name == "download_work") return@forEach
                     freed += entry.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
                     entry.deleteRecursively()
                 }

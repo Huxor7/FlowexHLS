@@ -75,7 +75,12 @@ data class DownloadRequest(
     val directMediaExt: String = "mp4",
     /** 直播 / 未结束的播放列表，仅在任务说明中标注「直播片段」 */
     val liveStream: Boolean = false,
+    /** 运行期任务标识：由 DownloadRepository 注入，用于按任务精确取消网络请求；不随历史持久化 */
+    val taskId: String = "",
 )
+
+/** OkHttp 请求上的任务标记，用于按任务取消正在进行的网络请求 */
+internal data class DownloadTaskTag(val taskId: String)
 
 /** 进度计数单位：分片数或字节数（直接视频文件下载按字节计） */
 enum class ProgressMeasure { SEGMENTS, BYTES }
@@ -155,10 +160,34 @@ class DownloadEngine(
         }
     }
 
-    /** 取消当前引擎发出的全部网络请求（用于「取消解析」立即中断卡住的连接） */
+    /** 已请求取消的任务 ID，用于让失败重试与异常映射识别为取消而非网络错误 */
+    private val cancelledTaskIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** 取消当前引擎发出的全部网络请求（用于「取消解析」或「全部取消」立即中断卡住的连接） */
     fun cancelAll() {
-        runCatching { client.dispatcher.cancelAll() }
+        runCatching {
+            val dispatcher = client.dispatcher
+            // 记录被取消任务的 ID，避免已取消任务的重试逻辑重新发起请求
+            (dispatcher.runningCalls() + dispatcher.queuedCalls()).forEach { call ->
+                call.request().tag(DownloadTaskTag::class.java)?.let { cancelledTaskIds.add(it.taskId) }
+            }
+            dispatcher.cancelAll()
+        }
     }
+
+    /** 只取消指定任务的网络请求，不影响其他并行任务；配合 taskId 标记精准中断阻塞读取 */
+    fun cancelTask(taskId: String) {
+        if (taskId.isBlank()) return
+        cancelledTaskIds.add(taskId)
+        val dispatcher = client.dispatcher
+        runCatching {
+            (dispatcher.runningCalls() + dispatcher.queuedCalls()).forEach { call ->
+                if (call.request().tag(DownloadTaskTag::class.java)?.taskId == taskId) call.cancel()
+            }
+        }
+    }
+
+    private fun isTaskCancelled(taskId: String?): Boolean = taskId != null && taskId in cancelledTaskIds
 
     /**
      * 解析网络 m3u8 地址。
@@ -353,6 +382,10 @@ class DownloadEngine(
         request: DownloadRequest,
         onProgress: (Progress) -> Unit,
     ): DownloadOutcome = coroutineScope {
+        val taskId = request.taskId.takeIf { it.isNotBlank() }
+        // 复用同一任务 ID 重新下载（继续下载）时，清掉上一轮遗留的取消标记
+        if (taskId != null) cancelledTaskIds.remove(taskId)
+        try {
         if (request.directMedia) return@coroutineScope downloadDirectFile(request, onProgress)
         val safeName = sanitizeFileName(request.title)
         // 自动合并模式下，分片与中间文件全部放在临时工作目录（默认应用缓存），
@@ -373,46 +406,55 @@ class DownloadEngine(
                 rootText = request.sourceText
                 rootBase = request.baseUrl.ifBlank { LOCAL_IMPORT_BASE }
             } else {
-                val fetched = fetchText(request.url)
+                val fetched = fetchText(request.url, taskId)
                 rootText = fetched.text
                 rootBase = fetched.finalUrl
             }
             val root = M3U8Parser.parse(rootText, rootBase)
 
-            val videoMedia: Playlist.Media
+            val mode = request.mode
+            var videoMedia: Playlist.Media? = null
             var audioMedia: Playlist.Media? = null
             var audioLabel: String? = null
 
             // 优先使用界面解析阶段已确定的直链，避免下载时重新解析主列表造成清晰度/音轨错位
             val explicitVideo = request.variantUrl
             val explicitAudio = request.audioUrl
-            if (explicitVideo != null) {
+            if (mode == DownloadMode.AUDIO_ONLY && explicitAudio != null) {
+                // 仅音频且已确定独立音轨：只解析音轨，不请求视频流，避免视频流失效导致音频也下载失败
+                if (isLocalPlaceholder(explicitAudio)) {
+                    error("导入的 m3u8 音轨使用相对路径，无法直接下载；请改用原始网络地址解析")
+                }
+                audioMedia = parseMedia(explicitAudio, taskId)
+                audioLabel = (root as? Playlist.Master)?.audios
+                    ?.firstOrNull { it.uri == explicitAudio }?.label
+            } else if (explicitVideo != null) {
                 if (isLocalPlaceholder(explicitVideo)) {
                     error("导入的 m3u8 使用相对路径指向子列表，无法直接下载；请改用原始网络地址解析")
                 }
-                videoMedia = parseMedia(explicitVideo)
+                videoMedia = parseMedia(explicitVideo, taskId)
                 if (explicitAudio != null) {
                     if (isLocalPlaceholder(explicitAudio)) {
                         error("导入的 m3u8 音轨使用相对路径，无法直接下载；请改用原始网络地址解析")
                     }
-                    audioMedia = parseMedia(explicitAudio)
+                    audioMedia = parseMedia(explicitAudio, taskId)
                     audioLabel = (root as? Playlist.Master)?.audios
                         ?.firstOrNull { it.uri == explicitAudio }?.label
                 }
             } else if (root is Playlist.Master) {
-                val expanded = expandNestedMaster(root)
+                val expanded = expandNestedMaster(root, taskId)
                 val variant = expanded.variants.getOrNull(request.variantIndex) ?: expanded.variants.first()
                 val videoUrl = variant.uri
                 if (isLocalPlaceholder(videoUrl)) {
                     error("导入的 m3u8 使用相对路径指向子列表，无法直接下载；请改用原始网络地址解析")
                 }
-                videoMedia = parseMedia(videoUrl)
+                videoMedia = parseMedia(videoUrl, taskId)
                 val audio = request.audioIndex?.let { expanded.audios.getOrNull(it) }
                 if (audio?.uri != null) {
                     if (isLocalPlaceholder(audio.uri)) {
                         error("导入的 m3u8 音轨使用相对路径，无法直接下载；请改用原始网络地址解析")
                     }
-                    audioMedia = parseMedia(audio.uri)
+                    audioMedia = parseMedia(audio.uri, taskId)
                     audioLabel = audio.label
                 }
             } else {
@@ -423,12 +465,15 @@ class DownloadEngine(
                 videoMedia = media
             }
 
-            val mode = request.mode
-            val needVideo = mode != DownloadMode.AUDIO_ONLY || audioMedia == null
+            val needVideo = videoMedia != null && (mode != DownloadMode.AUDIO_ONLY || audioMedia == null)
             val downloadedAudio = audioMedia != null && mode != DownloadMode.VIDEO_ONLY
             val jobs = mutableListOf<Pair<Playlist.Media, File>>()
-            if (needVideo) jobs += videoMedia to videoDir
+            if (needVideo) {
+                val video = videoMedia ?: error("缺少可下载的视频流")
+                jobs += video to videoDir
+            }
             if (downloadedAudio) audioMedia?.let { jobs += it to audioDir.apply { mkdirs() } }
+            if (jobs.isEmpty()) error("没有可下载的音视频流")
 
             val totalUnits = jobs.sumOf { (m, _) ->
                 m.segments.size + (if (m.initMap != null) 1 else 0) +
@@ -491,6 +536,7 @@ class DownloadEngine(
                                 bytes.addAndGet(delta)
                                 emitDownloading(force = false)
                             },
+                            taskId = taskId,
                         )
                     }
                 }.awaitAll()
@@ -511,7 +557,9 @@ class DownloadEngine(
                         0L,
                     )
                 )
-                val videoConcat = File(taskDir, "remux_video.${if (videoMedia.initMap != null) "mp4" else "ts"}")
+                val videoConcat = videoMedia?.let { vm ->
+                    File(taskDir, "remux_video.${if (vm.initMap != null) "mp4" else "ts"}")
+                }
                 val sources = mutableListOf<TrackSource>()
                 fun probe(file: File, type: Int, container: ContainerFormat): TrackSource? {
                     val candidate = TrackSource(file, type, container)
@@ -527,23 +575,27 @@ class DownloadEngine(
                         HlsSegmentAssembler.assemble(audio, audioDir, audioConcat)
                         val audioContainer = if (audio.initMap != null) ContainerFormat.FMP4 else ContainerFormat.TS
                         if (needVideo) {
-                            HlsSegmentAssembler.assemble(videoMedia, videoDir, videoConcat)
+                            val video = videoMedia ?: error("缺少可下载的视频流")
+                            val concat = videoConcat ?: error("缺少视频中间文件")
+                            HlsSegmentAssembler.assemble(video, videoDir, concat)
                             val videoContainer =
-                                if (videoMedia.initMap != null) ContainerFormat.FMP4 else ContainerFormat.TS
+                                if (video.initMap != null) ContainerFormat.FMP4 else ContainerFormat.TS
                             if (mode != DownloadMode.AUDIO_ONLY) {
-                                probe(videoConcat, C.TRACK_TYPE_VIDEO, videoContainer)?.let { sources += it }
+                                probe(concat, C.TRACK_TYPE_VIDEO, videoContainer)?.let { sources += it }
                             }
                         }
                         probe(audioConcat, C.TRACK_TYPE_AUDIO, audioContainer)?.let { sources += it }
                     } else {
                         // 单路混流（或仅需要其中一种轨）：从同一份分片里探测并提取所需轨道
-                        HlsSegmentAssembler.assemble(videoMedia, videoDir, videoConcat)
-                        val container = if (videoMedia.initMap != null) ContainerFormat.FMP4 else ContainerFormat.TS
+                        val video = videoMedia ?: error("缺少可下载的视频流")
+                        val concat = videoConcat ?: error("缺少视频中间文件")
+                        HlsSegmentAssembler.assemble(video, videoDir, concat)
+                        val container = if (video.initMap != null) ContainerFormat.FMP4 else ContainerFormat.TS
                         if (mode != DownloadMode.AUDIO_ONLY) {
-                            probe(videoConcat, C.TRACK_TYPE_VIDEO, container)?.let { sources += it }
+                            probe(concat, C.TRACK_TYPE_VIDEO, container)?.let { sources += it }
                         }
                         if (mode != DownloadMode.VIDEO_ONLY) {
-                            probe(videoConcat, C.TRACK_TYPE_AUDIO, container)?.let { sources += it }
+                            probe(concat, C.TRACK_TYPE_AUDIO, container)?.let { sources += it }
                         }
                     }
                     if (sources.isEmpty()) {
@@ -593,18 +645,31 @@ class DownloadEngine(
 
             // 不自动合并：仅生成本地主列表，保留分片供其他播放器直接播放
             val masterFile = File(request.outputDir, "$safeName.m3u8")
-            masterFile.writeText(buildLocalMaster(videoMedia, audioMedia, audioLabel))
+            val videoForMaster = videoMedia
+            if (videoForMaster != null) {
+                masterFile.writeText(buildLocalMaster(videoForMaster, audioMedia, audioLabel, "$safeName/"))
+            } else {
+                masterFile.writeText(buildAudioOnlyPlaylist(File(audioDir, "playlist.m3u8"), safeName))
+            }
             onProgress(Progress(Progress.Stage.DONE, totalUnits, totalUnits, masterFile.name))
             DownloadOutcome(masterFile, false)
         } catch (e: Exception) {
-            // 失败或取消时不留下半成品分片与中间文件
-            if (request.autoMerge) runCatching { taskDir.deleteRecursively() }
-            if (e is kotlinx.coroutines.CancellationException) {
-                onProgress(Progress(Progress.Stage.CANCELLED, message = "已取消"))
-            } else {
-                onProgress(Progress(Progress.Stage.FAILED, message = e.message ?: "下载失败"))
+            // 保留已下载分片与断点供「继续下载」复用；只清理本次拼接产生的中间文件，避免占用双倍空间
+            if (request.autoMerge) {
+                taskDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("remux_")) runCatching { f.delete() }
+                }
             }
+            if (e is kotlinx.coroutines.CancellationException || isTaskCancelled(taskId)) {
+                onProgress(Progress(Progress.Stage.CANCELLED, message = "已取消"))
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                throw kotlinx.coroutines.CancellationException("已取消", e)
+            }
+            onProgress(Progress(Progress.Stage.FAILED, message = e.message ?: "下载失败"))
             throw e
+        }
+        } finally {
+            if (taskId != null) cancelledTaskIds.remove(taskId)
         }
     }
 
@@ -626,10 +691,11 @@ class DownloadEngine(
         val target = File(request.outputDir, "$safeName.$ext")
         val part = File(partDir, "direct_${safeName}.$ext.part")
         val liveTag = if (request.liveStream) " · 直播片段" else ""
+        val taskId = request.taskId.takeIf { it.isNotBlank() }
 
         try {
             onProgress(Progress(Progress.Stage.PARSING, message = "检查文件信息$liveTag"))
-            val probe = DirectMediaDetector.probe(client, request.url, ::requestBuilder)
+            val probe = DirectMediaDetector.probe(client, request.url) { requestBuilder(it, taskId) }
             if (!probe.isDirectMedia) {
                 throw IOException("地址已不是可下载的视频文件（可能已失效或需要登录），请重新解析")
             }
@@ -641,7 +707,7 @@ class DownloadEngine(
                 part.delete()
             }
 
-            val builder = requestBuilder(probe.finalUrl)
+            val builder = requestBuilder(probe.finalUrl, taskId)
                 .header("Accept", "video/*,audio/*,*/*")
             if (start > 0L || allowResume) builder.header("Range", "bytes=$start-")
 
@@ -710,7 +776,7 @@ class DownloadEngine(
                         emit(force = true)
                         while (true) {
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            if (Thread.currentThread().isInterrupted) {
+                            if (Thread.currentThread().isInterrupted || isTaskCancelled(taskId)) {
                                 throw kotlinx.coroutines.CancellationException("已取消")
                             }
                             val read = input.read(buffer)
@@ -747,17 +813,18 @@ class DownloadEngine(
             return DownloadOutcome(target, ext in DirectMediaDetector.VIDEO_EXTENSIONS)
         } catch (e: Exception) {
             // 保留断点文件，用户可在任务卡片点「继续下载」
-            if (e is kotlinx.coroutines.CancellationException) {
+            if (e is kotlinx.coroutines.CancellationException || isTaskCancelled(taskId)) {
                 onProgress(Progress(Progress.Stage.CANCELLED, message = "已取消", measure = ProgressMeasure.BYTES))
-            } else {
-                onProgress(
-                    Progress(
-                        Progress.Stage.FAILED,
-                        message = e.message ?: "下载失败",
-                        measure = ProgressMeasure.BYTES,
-                    )
-                )
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                throw kotlinx.coroutines.CancellationException("已取消", e)
             }
+            onProgress(
+                Progress(
+                    Progress.Stage.FAILED,
+                    message = e.message ?: "下载失败",
+                    measure = ProgressMeasure.BYTES,
+                )
+            )
             throw e
         }
     }
@@ -766,10 +833,10 @@ class DownloadEngine(
         uri.startsWith(LOCAL_IMPORT_BASE, ignoreCase = true)
 
     /** 部分站点主列表的 video 流仍指向另一层主列表：尽量跟随一层，失败不阻断解析 */
-    private suspend fun expandNestedMaster(master: Playlist.Master): Playlist.Master {
+    private suspend fun expandNestedMaster(master: Playlist.Master, taskId: String? = null): Playlist.Master {
         val first = master.variants.firstOrNull() ?: return master
         return runCatching {
-            val fetched = fetchText(first.uri)
+            val fetched = fetchText(first.uri, taskId)
             val nested = M3U8Parser.parse(fetched.text, fetched.finalUrl)
             if (nested is Playlist.Master) {
                 Playlist.Master(
@@ -780,8 +847,8 @@ class DownloadEngine(
         }.getOrDefault(master)
     }
 
-    private suspend fun parseMedia(url: String): Playlist.Media {
-        val fetched = fetchText(url)
+    private suspend fun parseMedia(url: String, taskId: String? = null): Playlist.Media {
+        val fetched = fetchText(url, taskId)
         val parsed = M3U8Parser.parse(fetched.text, fetched.finalUrl)
         val media = parsed as? Playlist.Media ?: error("该地址不是媒体分片列表: $url")
         require(media.segments.isNotEmpty()) { "媒体播放列表中没有分片: $url" }
@@ -798,6 +865,7 @@ class DownloadEngine(
         semaphore: Semaphore,
         onItemDone: () -> Unit,
         onBytes: (Long) -> Unit = {},
+        taskId: String? = null,
     ) = coroutineScope {
         val assetsDir = File(dir, "assets").apply { mkdirs() }
         val segments = media.segments
@@ -845,7 +913,7 @@ class DownloadEngine(
                     try {
                         ensureActive()
                         if (!asset.target.exists() || asset.target.length() == 0L) {
-                            downloadWithRetry(asset.uri, asset.target, onBytes)
+                            downloadWithRetry(asset.uri, asset.target, onBytes, taskId)
                         }
                         if (asset.countProgress) onItemDone()
                     } finally {
@@ -918,22 +986,44 @@ class DownloadEngine(
         video: Playlist.Media,
         audio: Playlist.Media?,
         audioLabel: String?,
+        dirPrefix: String = "",
     ): String = buildString {
         appendLine("#EXTM3U")
         appendLine("#EXT-X-VERSION:3")
         if (audio != null) {
+            val label = (audioLabel ?: "Audio").replace("\"", "'")
             appendLine(
-                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"${audioLabel ?: "Audio"}\"," +
-                    "DEFAULT=YES,AUTOSELECT=YES,URI=\"audio/playlist.m3u8\""
+                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"$label\"," +
+                    "DEFAULT=YES,AUTOSELECT=YES,URI=\"${dirPrefix}audio/playlist.m3u8\""
             )
         }
         appendLine(
             "#EXT-X-STREAM-INF:BANDWIDTH=2000000" + (if (audio != null) ",AUDIO=\"audio\"" else "")
         )
-        appendLine("video/playlist.m3u8")
+        appendLine("${dirPrefix}video/playlist.m3u8")
     }
 
-    internal fun requestBuilder(rawUrl: String): Request.Builder {
+    /**
+     * 仅音频且不自动合并时，输出目录里的 `<name>.m3u8` 需要指向 `<name>/audio/` 下的分片列表，
+     * 这里把本地音频播放列表里的相对引用补上目录前缀后写到输出目录根。
+     */
+    private fun buildAudioOnlyPlaylist(source: File, dirName: String): String {
+        if (!source.exists()) return "#EXTM3U\n#EXT-X-ENDLIST\n"
+        val prefix = "$dirName/audio/"
+        return source.readLines().joinToString("\n") { raw ->
+            val line = raw.trim()
+            when {
+                line.startsWith("#EXT-X-MAP:") || line.startsWith("#EXT-X-KEY:") ->
+                    line.replace(Regex("URI=\"([^\"]+)\"")) { m -> "URI=\"$prefix${m.groupValues[1]}\"" }
+                line.isNotEmpty() && !line.startsWith("#") -> "$prefix$line"
+                else -> raw
+            }
+        } + "\n"
+    }
+
+    internal fun requestBuilder(rawUrl: String): Request.Builder = requestBuilder(rawUrl, null)
+
+    internal fun requestBuilder(rawUrl: String, taskId: String?): Request.Builder {
         val url = rawUrl.trim().trim('\uFEFF', '"', '\'', '<', '>')
         val baseUrl = url.toHttpUrlOrNull()
             ?: throw IOException("地址格式不正确，请确认是完整的 http(s) 链接")
@@ -942,6 +1032,9 @@ class DownloadEngine(
             .header("User-Agent", BROWSER_UA)
             .header("Accept", "*/*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+        if (!taskId.isNullOrBlank()) {
+            builder.tag(DownloadTaskTag::class.java, DownloadTaskTag(taskId))
+        }
         com.makise.xixia.core.ActiveRequestHeaders.apply(builder, baseUrl)
         return builder
     }
@@ -958,8 +1051,8 @@ class DownloadEngine(
         throw IOException("连接超时，请检查网络后重试")
     }
 
-    private fun fetchText(rawUrl: String): Fetched = mapNetwork {
-        val builder = requestBuilder(rawUrl)
+    private fun fetchText(rawUrl: String, taskId: String? = null): Fetched = mapNetwork {
+        val builder = requestBuilder(rawUrl, taskId)
             .header("Accept", "application/vnd.apple.mpegurl,application/x-mpegURL,text/plain,*/*")
         val call = client.newCall(builder.build())
         call.timeout().timeout(PLAYLIST_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -992,23 +1085,44 @@ class DownloadEngine(
         }
     }
 
-    private fun downloadWithRetry(url: String, target: File, onBytes: (Long) -> Unit = {}) {
+    private fun downloadWithRetry(
+        url: String,
+        target: File,
+        onBytes: (Long) -> Unit = {},
+        taskId: String? = null,
+    ) {
         var last: Exception? = null
         repeat(3) { attempt ->
+            if (isTaskCancelled(taskId)) throw kotlinx.coroutines.CancellationException("已取消")
             try {
-                downloadToFile(url, target, onBytes)
+                downloadToFile(url, target, onBytes, taskId)
                 return
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is kotlinx.coroutines.CancellationException || isTaskCancelled(taskId)) {
+                    throw kotlinx.coroutines.CancellationException("已取消", e)
+                }
                 last = e
-                if (attempt < 2) Thread.sleep(300L * (attempt + 1))
+                if (attempt < 2) {
+                    try {
+                        Thread.sleep(300L * (attempt + 1))
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw kotlinx.coroutines.CancellationException("已取消", ie)
+                    }
+                    if (isTaskCancelled(taskId)) throw kotlinx.coroutines.CancellationException("已取消")
+                }
             }
         }
         throw IOException("资源下载失败（已重试 3 次）：${last?.message ?: "未知错误"}", last)
     }
 
-    private fun downloadToFile(rawUrl: String, target: File, onBytes: (Long) -> Unit = {}) = mapNetwork {
-        val request = requestBuilder(rawUrl).build()
+    private fun downloadToFile(
+        rawUrl: String,
+        target: File,
+        onBytes: (Long) -> Unit = {},
+        taskId: String? = null,
+    ) = mapNetwork {
+        val request = requestBuilder(rawUrl, taskId).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw httpError(rawUrl, response.code)
             val tmp = File(target.parentFile, "${target.name}.part")
@@ -1016,7 +1130,9 @@ class DownloadEngine(
             FileOutputStream(tmp).use { out ->
                 response.body.byteStream().use { input ->
                     while (true) {
-                        if (Thread.currentThread().isInterrupted) throw kotlinx.coroutines.CancellationException("已取消")
+                        if (Thread.currentThread().isInterrupted || isTaskCancelled(taskId)) {
+                            throw kotlinx.coroutines.CancellationException("已取消")
+                        }
                         val read = input.read(buffer)
                         if (read < 0) break
                         if (read == 0) continue

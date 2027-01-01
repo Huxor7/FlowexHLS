@@ -1,4 +1,5 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.makise.xixia
 
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -179,7 +181,7 @@ class PreviewActivity : ComponentActivity() {
         val app = application as App
         var playError: String? = null
         val createdPlayer = runCatching {
-            createPlayer(context = this, url = url) { message -> playError = message }
+            createPlayer(context = this, url = url, isDirect = isDirect) { message -> playError = message }
         }.getOrElse { err ->
             com.makise.xixia.core.DiagnosticLog.error("preview", "createPlayer failed: ${err.message}")
             playError = "播放器初始化失败：${err.message ?: "未知错误"}"
@@ -187,6 +189,18 @@ class PreviewActivity : ComponentActivity() {
         }
         player = createdPlayer
         val exoPlayer = createdPlayer
+        // 暂停广播接收器跟随 Activity 生命周期（而非 onStart/onStop）：
+        // 退到后台播放时 Activity 已处于 stopped，后台音频服务仍需能通过通知栏暂停播放器
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                pauseReceiver,
+                IntentFilter(PreviewPlaybackService.ACTION_PAUSE_PLAYER),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure {
+            com.makise.xixia.core.DiagnosticLog.error("preview", "register pauseReceiver failed: ${it.message}")
+        }
 
         setContent {
             val settings by app.settingsStore.settings.collectAsState(initial = AppSettings())
@@ -212,6 +226,8 @@ class PreviewActivity : ComponentActivity() {
                             Intent(this, MainActivity::class.java).apply {
                                 putExtra(EXTRA_DOWNLOAD_URL, downloadUrl)
                                 putExtra(EXTRA_FROM_PREVIEW, true)
+                                // 回传预览页已确定的标题，避免首页重新解析后用页面标题覆盖用户改过的文件名
+                                putExtra(Intent.EXTRA_TITLE, title)
                                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                             },
                         )
@@ -224,7 +240,6 @@ class PreviewActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        runCatching { registerReceiver(pauseReceiver, IntentFilter(PreviewPlaybackService.ACTION_PAUSE_PLAYER)) }
         PreviewPlaybackService.stop(this)
     }
 
@@ -238,7 +253,6 @@ class PreviewActivity : ComponentActivity() {
         if (!isFinishing && !isDestroyed && player?.isPlaying == true && !isInPictureInPictureMode) {
             PreviewPlaybackService.start(this)
         }
-        runCatching { unregisterReceiver(pauseReceiver) }
         super.onStop()
     }
 
@@ -305,6 +319,7 @@ class PreviewActivity : ComponentActivity() {
     override fun onDestroy() {
         val currentPlayer = player
         player = null
+        runCatching { unregisterReceiver(pauseReceiver) }
         runCatching { currentPlayer?.release() }
         runCatching { restoreBrightness() }
         runCatching { PreviewPlaybackService.stop(this) }
@@ -407,7 +422,8 @@ private fun PreviewScreen(
             if (isDirect) {
                 runCatching {
                     val client = DownloadEngine.defaultClient()
-                    val probe = DirectMediaDetector.probe(client, url) { DownloadEngine().requestBuilder(url) }
+                    val engine = DownloadEngine()
+                    val probe = DirectMediaDetector.probe(client, url) { engine.requestBuilder(it) }
                     probe.contentLength.coerceAtLeast(0L)
                 }.getOrDefault(0L)
             } else {
@@ -1023,6 +1039,7 @@ private fun formatTime(ms: Long): String {
 private fun createPlayer(
     context: Context,
     url: String,
+    isDirect: Boolean,
     onError: (String) -> Unit,
 ): ExoPlayer {
     val httpFactory = DefaultHttpDataSource.Factory()
@@ -1032,8 +1049,15 @@ private fun createPlayer(
     httpFactory.setReadTimeoutMs(30_000)
     httpFactory.setDefaultRequestProperties(com.makise.xixia.core.ActiveRequestHeaders.media3Properties(url))
     // DefaultMediaSourceFactory 同时支持 HLS 播放列表与 mp4/m4v/mov/webm 等渐进式文件
+    val mediaItem = MediaItem.Builder()
+        .setUri(url)
+        .apply {
+            // 解析阶段已确定是 HLS 播放列表：为无扩展名地址显式指定 MIME，避免被误判为渐进式视频
+            if (!isDirect) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        }
+        .build()
     val mediaSource = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))
-        .createMediaSource(MediaItem.fromUri(url))
+        .createMediaSource(mediaItem)
     val player = ExoPlayer.Builder(context).build()
     player.setMediaSource(mediaSource)
     player.setAudioAttributes(

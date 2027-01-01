@@ -13,13 +13,32 @@ data class CustomHeaders(
     val referer: String = "",
     val cookie: String = "",
     val extra: Map<String, String> = emptyMap(),
+    /**
+     * 适用域名白名单（逗号 / 空格 / 换行分隔，支持子域，例如 example.com 会匹配 cdn.example.com）。
+     * 留空时对所有请求生效以兼容旧配置；建议填写以缩小登录凭证的暴露范围。
+     */
+    val hosts: String = "",
 ) {
     val isEmpty: Boolean
-        get() = referer.isBlank() && cookie.isBlank() && extra.isEmpty()
+        get() = referer.isBlank() && cookie.isBlank() && extra.isEmpty() && hosts.isBlank()
+
+    private fun hostPatterns(): List<String> = hosts
+        .split(',', '\n', ' ', ';')
+        .map { it.trim().lowercase().removePrefix("*.").removePrefix(".") }
+        .filter { it.isNotEmpty() }
+
+    /** 目标请求域名是否在白名单内；未填写白名单时不限制（兼容旧配置） */
+    fun allowsHost(host: String?): Boolean {
+        val patterns = hostPatterns()
+        if (patterns.isEmpty()) return true
+        val target = host?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return false
+        return patterns.any { target == it || target.endsWith(".$it") }
+    }
 
     fun toJson(): String = JSONObject().apply {
         put("referer", referer)
         put("cookie", cookie)
+        put("hosts", hosts)
         put("extra", JSONObject().apply { extra.forEach { (k, v) -> put(k, v) } })
     }.toString()
 
@@ -57,6 +76,7 @@ data class CustomHeaders(
                 referer = o.optString("referer", ""),
                 cookie = o.optString("cookie", ""),
                 extra = map,
+                hosts = o.optString("hosts", ""),
             )
         }.getOrDefault(CustomHeaders())
 
@@ -108,17 +128,25 @@ object ActiveRequestHeaders {
         val custom = current
         val referer = custom.referer.trim().ifBlank { CustomHeaders.autoReferer(url) }
         if (!referer.isNullOrBlank()) builder.header("Referer", referer)
-        if (custom.cookie.isNotBlank()) builder.header("Cookie", custom.cookie.trim())
-        custom.extra.forEach { (k, v) ->
-            if (k.isValidHeaderName() &&
-                !k.equals("Referer", true) &&
-                !k.equals("Cookie", true) &&
-                !k.equals("Host", true) &&
-                !k.equals("Content-Length", true) &&
-                !k.equals("Transfer-Encoding", true) &&
-                !k.equals("Connection", true)
-            ) {
-                builder.header(k, v.trim())
+        // User-Agent 不是登录凭证，始终按用户配置覆盖
+        custom.extra.entries.firstOrNull { it.key.equals("User-Agent", true) }?.let { (k, v) ->
+            if (k.isValidHeaderName()) builder.header(k, v.trim())
+        }
+        // Cookie 与其余自定义请求头只在白名单域名内发送（白名单为空时保持原有全局行为）
+        if (custom.allowsHost(url?.host)) {
+            if (custom.cookie.isNotBlank()) builder.header("Cookie", custom.cookie.trim())
+            custom.extra.forEach { (k, v) ->
+                if (k.isValidHeaderName() &&
+                    !k.equals("Referer", true) &&
+                    !k.equals("Cookie", true) &&
+                    !k.equals("User-Agent", true) &&
+                    !k.equals("Host", true) &&
+                    !k.equals("Content-Length", true) &&
+                    !k.equals("Transfer-Encoding", true) &&
+                    !k.equals("Connection", true)
+                ) {
+                    builder.header(k, v.trim())
+                }
             }
         }
     }
@@ -130,16 +158,18 @@ object ActiveRequestHeaders {
         val referer = custom.referer.trim().ifBlank { CustomHeaders.autoReferer(parsed) }
         return buildMap {
             if (!referer.isNullOrBlank()) put("Referer", referer)
-            if (custom.cookie.isNotBlank()) put("Cookie", custom.cookie.trim())
-            custom.extra.forEach { (k, v) ->
-                if (k.isValidHeaderName() &&
-                    !k.equals("Referer", true) &&
-                    !k.equals("Cookie", true) &&
-                    !k.equals("User-Agent", true) &&
-                    !k.equals("Host", true) &&
-                    !k.equals("Content-Length", true) &&
-                    !k.equals("Connection", true)
-                ) put(k, v.trim())
+            if (custom.allowsHost(parsed?.host)) {
+                if (custom.cookie.isNotBlank()) put("Cookie", custom.cookie.trim())
+                custom.extra.forEach { (k, v) ->
+                    if (k.isValidHeaderName() &&
+                        !k.equals("Referer", true) &&
+                        !k.equals("Cookie", true) &&
+                        !k.equals("User-Agent", true) &&
+                        !k.equals("Host", true) &&
+                        !k.equals("Content-Length", true) &&
+                        !k.equals("Connection", true)
+                    ) put(k, v.trim())
+                }
             }
         }
     }

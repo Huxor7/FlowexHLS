@@ -96,8 +96,24 @@ class MainActivity : ComponentActivity() {
         when {
             data != null && (data.scheme.equals("http", true) || data.scheme.equals("https", true)) ->
                 vm.openExternalUrl(data.toString(), hintTitle, referrer)
-            data != null && (data.scheme.equals("content", true) || data.scheme.equals("file", true)) ->
-                vm.openExternalFile(data)
+            data != null && (data.scheme.equals("content", true) || data.scheme.equals("file", true)) -> {
+                val mime = intent.type ?: runCatching { contentResolver.getType(data) }.getOrNull()
+                val isLocalMedia = mime != null &&
+                    (mime.startsWith("video/", true) || mime.startsWith("audio/", true)) &&
+                    !mime.contains("mpegurl", true)
+                if (isLocalMedia) {
+                    // 本地视频 / 音频：直接进入预览播放，不当作 m3u8 文本导入
+                    PreviewActivity.start(
+                        context = this,
+                        url = data.toString(),
+                        title = localMediaTitle(data),
+                        isLocal = true,
+                        isDirectVideo = true,
+                    )
+                } else {
+                    vm.openExternalFile(data)
+                }
+            }
             intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.isNotBlank() == true -> {
                 val downloadUrl = intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)!!
                 val fromPreview = intent.getBooleanExtra(PreviewActivity.EXTRA_FROM_PREVIEW, false)
@@ -114,6 +130,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** 本地视频 / 音频文件的显示名（去掉扩展名），作为预览页标题 */
+    private fun localMediaTitle(uri: android.net.Uri): String {
+        val raw = runCatching {
+            contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment ?: return "本地媒体"
+        return raw.substringBeforeLast('.').ifBlank { "本地媒体" }
     }
 
     /** 外部应用带来的页面标题（浏览器标签页标题、分享标题等） */
