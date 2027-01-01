@@ -28,6 +28,22 @@ data class Release(
 
 val CHANGELOG: List<Release> = listOf(
     Release(
+        version = "3.3.0",
+        code = 22,
+        date = "2027-01-02",
+        title = "解析历史清理：单条、勾选批量与全部清理",
+        tag = "功能更新",
+        sections = listOf(
+            ReleaseSection("功能与体验", listOf(
+                "历史页顶部新增「清理」按钮：进入清理模式后可一键「全部清理」，或勾选多条记录后「删除所选」；支持「全选 / 取消全选」，搜索过滤后仅作用于当前匹配项",
+                "每条历史右侧新增红色垃圾桶图标，点击即可单独删除该条记录；批量与全部清理均需二次确认，且仅清除解析历史、不删除已下载文件",
+            )),
+            ReleaseSection("工程", listOf(
+                "ParseHistoryStore 新增批量删除能力，MainViewModel 同步暴露 deleteHistoryEntries；新增 3 项持久化测试，累计 63 项单元测试全部通过",
+            )),
+        ),
+    ),
+    Release(
         version = "3.2.0",
         code = 21,
         date = "2027-01-02",

@@ -362,6 +362,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteHistoryEntry(url: String) = viewModelScope.launch { historyStore.delete(url) }
+    fun deleteHistoryEntries(urls: Set<String>) = viewModelScope.launch { historyStore.delete(urls) }
     fun clearHistory() = viewModelScope.launch { historyStore.clear() }
 
     fun setVariant(index: Int) { selectedVariant.value = index }

@@ -1,6 +1,8 @@
 package com.makise.xixia.core
 
 import android.content.Context
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import com.makise.xixia.data.DownloadEngine
 import com.makise.xixia.data.DownloadForegroundService
 import com.makise.xixia.data.DownloadMode
@@ -175,5 +177,44 @@ class CoreSerializationAndDiagnosticsTest {
         val dispatcher = DownloadEngine.defaultClient().dispatcher
         assertTrue(dispatcher.maxRequests >= 64)
         assertTrue(dispatcher.maxRequestsPerHost >= 64)
+    }
+
+    @Test
+    fun parseHistoryStoreDeletesSingleEntry() = runBlocking {
+        val store = ParseHistoryStore(RuntimeEnvironment.getApplication())
+        store.clear()
+        store.record("https://a.example/1.m3u8", "A")
+        store.record("https://b.example/2.m3u8", "B")
+        store.record("https://c.example/3.m3u8", "C")
+
+        store.delete("https://b.example/2.m3u8")
+        val remaining = store.history.first()
+        assertEquals(listOf("https://c.example/3.m3u8", "https://a.example/1.m3u8"), remaining.map { it.url })
+    }
+
+    @Test
+    fun parseHistoryStoreDeletesSelectedEntries() = runBlocking {
+        val store = ParseHistoryStore(RuntimeEnvironment.getApplication())
+        store.clear()
+        store.record("https://a.example/1.m3u8", "A")
+        store.record("https://b.example/2.m3u8", "B")
+        store.record("https://c.example/3.m3u8", "C")
+
+        store.delete(setOf("https://c.example/3.m3u8", "https://a.example/1.m3u8"))
+        assertEquals(listOf("https://b.example/2.m3u8"), store.history.first().map { it.url })
+
+        store.delete(emptySet())
+        assertEquals(1, store.history.first().size)
+    }
+
+    @Test
+    fun parseHistoryStoreClearsAllEntries() = runBlocking {
+        val store = ParseHistoryStore(RuntimeEnvironment.getApplication())
+        store.record("https://a.example/1.m3u8", "A")
+        store.record("https://b.example/2.m3u8", "B")
+        assertTrue(store.history.first().isNotEmpty())
+
+        store.clear()
+        assertTrue(store.history.first().isEmpty())
     }
 }

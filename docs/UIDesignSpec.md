@@ -139,5 +139,11 @@
 - **解析卡片文案**：输入框标题改为「网页或视频地址」，说明粘贴网站播放页会自动穿透提取 m3u8，也支持 m3u8 列表与 mp4 / m4v / mov / webm 直链；占位提示改为「粘贴网页链接、m3u8 地址或视频直链」。首页「支持能力」按 3.2.0 能力全量重写。
 - **下载线程数与同时下载数区分**：设置页「同时下载数」保留 1–5（任务级并行），「并发分片数」改名「下载线程数」并提升至 1–64（单任务分片并行，`SettingSliderRow` 1f..64f / 63 steps）；OkHttp Dispatcher 单域名上限同步提升至 128；设置备份与任务请求序列化同步 64 上限。
 - **全部取消即时反馈**：`TasksPage` 总览条按钮在 `MainViewModel.cancellingAll` 为 true 时显示旋转 `CircularProgressIndicator` +「正在取消」并禁用重复点击；`DownloadRepository.cancelAllActive()` 立即把活跃任务置为 CANCELLED 并中断全部 OkHttp 请求，迟到进度回调不再覆盖取消态。
-- **新图标**：去掉源图外围黑色，深蓝渐变自适应背景 + 浅蓝三道切口场记板前景（108dp 安全区），生成各 mipmap 密度无黑边图标与单色图标。
+- **新图标**：去掉源图外围黑色，生成深蓝渐变圆角底 + 浅蓝三道切口场记板的 `ic_launcher.png` 多密度无黑边图标；后续移除自适应图标 XML 覆盖，直接使用完整 PNG 原图以兼容各桌面裁切规则。
 - **预览返回稳定性**：`PreviewActivity` 仅在非 finishing 且真正退到后台时启动 `mediaPlayback` 服务、仅非 finishing 时进入画中画；播放器初始化与服务启动增加异常兜底；`HomePage` 先消费一次性预览请求再启动预览。
+
+## 18. 3.3.0 补充
+
+- **历史清理入口**：顶部标题栏右侧新增「清理」描边按钮（带 `DeleteSweep` 图标）；进入清理模式后返回箭头变为关闭，副标题显示「已选 N / 总数 · 不删除已下载文件」。
+- **三种清理方式**：每条历史右侧新增 `colors.error` 红色 `DeleteOutline` 垃圾桶图标，点击单独删除；清理模式每行左侧显示 `Checkbox`，点行切换勾选，支持「全选 / 取消全选」（搜索时仅作用于当前匹配项）与「删除所选 (N)」；工具栏另提供红色「全部清理」入口。批量与全部清理弹出统一确认对话框（红色确认按钮），明确仅删除解析记录、不删除已下载文件。
+- **数据层**：`ParseHistoryStore.delete(urls: Collection<String>)` 支持批量过滤删除，`MainViewModel.deleteHistoryEntries(urls: Set<String>)` 暴露给界面；单条删除同步清理勾选态。

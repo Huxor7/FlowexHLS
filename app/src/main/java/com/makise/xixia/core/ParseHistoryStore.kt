@@ -69,6 +69,11 @@ class ParseHistoryStore(private val context: Context) {
         mutate { list -> list.filterNot { it.url == url } }
     }
 
+    suspend fun delete(urls: Collection<String>) {
+        if (urls.isEmpty()) return
+        mutate { list -> list.filterNot { it.url in urls } }
+    }
+
     suspend fun clear() {
         context.historyDataStore.edit { it.remove(ENTRIES) }
     }
