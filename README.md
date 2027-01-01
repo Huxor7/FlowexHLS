@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/app-icon.png" width="140" alt="析下 M3U8 应用图标">
+
 # 析下 M3U8 — M3U8 资源解析下载工具
 
 **Android 上的 m3u8 解析、m3u8 下载与视频解析下载工具：支持 HLS / m3u8 / mp4 直链、边下边播与 MP4 封装**
@@ -26,15 +28,23 @@
 
 ## 📱 界面预览
 
-<p align="center">
-  <img src="docs/screenshots/home-dark.jpg" width="230" alt="首页 · 深色">
-  <img src="docs/screenshots/home-light.jpg" width="230" alt="首页 · 浅色">
-  <img src="docs/screenshots/merge.jpg" width="230" alt="音视频合并">
-</p>
-<p align="center">
-  <img src="docs/screenshots/settings.jpg" width="230" alt="设置">
-  <img src="docs/screenshots/about.jpg" width="230" alt="关于">
-</p>
+<table align="center">
+  <tr>
+    <td align="center" valign="top"><img src="docs/screenshots/home-resolved.jpg" width="230" alt="首页 · 解析成功"><br><sub><b>首页 · 解析成功</b></sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/home-dark.jpg" width="230" alt="首页 · 支持能力（深色）"><br><sub><b>首页 · 支持能力（深色）</b></sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/tasks.jpg" width="230" alt="下载任务 · 进度总览"><br><sub><b>下载任务 · 进度总览</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="docs/screenshots/history.jpg" width="230" alt="解析历史 · 搜索与清理"><br><sub><b>解析历史 · 搜索与清理</b></sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/settings.jpg" width="230" alt="设置 · 下载与存储"><br><sub><b>设置 · 下载与存储</b></sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/request-headers.jpg" width="230" alt="自定义请求头 · 防盗链与适用域名"><br><sub><b>自定义请求头 · 防盗链与适用域名</b></sub></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td align="center" valign="top"><img src="docs/screenshots/preview.jpg" width="230" alt="视频预览 · 播放与边下边播"><br><sub><b>视频预览 · 播放与边下边播</b></sub></td>
+    <td></td>
+  </tr>
+</table>
 
 ---
 
