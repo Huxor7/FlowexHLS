@@ -20,6 +20,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -33,6 +35,9 @@ data class PreviewState(
     val title: String,
     val isLocalPlaylist: Boolean = false,
     val isDirectVideo: Boolean = false,
+    /** 预览时选中的清晰度 / 音轨地址，用于「下载此视频」返回后自动恢复选择 */
+    val variantUri: String? = null,
+    val audioUri: String? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -52,6 +57,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val tasks = repository.tasks
     val mergeState = repository.mergeState
+
+    /** 当前输出目录路径（界面直接展示）；仅在设置变化时于 IO 线程解析一次，避免重组中反复扫描目录 */
+    val outputDirPath = MutableStateFlow("")
+
+    /** 预览页「下载此视频」返回时带回的清晰度 / 音轨地址，下一次解析成功后优先恢复选择 */
+    private var pendingVariantUri: String? = null
+    private var pendingAudioUri: String? = null
 
     /** 当前解析任务，用于「取消解析」立即中断卡住的网络请求 */
     private var parseJob: Job? = null
@@ -76,6 +88,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 启动时按当前设置恢复下载历史（含公共下载目录）
         viewModelScope.launch {
             repository.refreshHistory(settingsStore.settings.first().usePublicDir)
+        }
+        // 仅当输出目录类型变化时解析一次目录路径（IO 线程），界面直接读取 StateFlow
+        viewModelScope.launch {
+            settingsStore.settings
+                .map { it.usePublicDir }
+                .distinctUntilChanged()
+                .collect { usePublic ->
+                    val path = withContext(Dispatchers.IO) {
+                        runCatching { repository.resolveOutputDir(usePublic).absolutePath }.getOrDefault("")
+                    }
+                    outputDirPath.value = path
+                }
         }
     }
 
@@ -107,6 +131,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (url.value == value) return
         url.value = value
         parseError.value = null
+        pendingVariantUri = null
+        pendingAudioUri = null
         // 地址一旦变化，立即失效旧解析结果，避免预览或下载仍使用上一个视频
         source.value = null
         sourceIsImported.value = false
@@ -149,6 +175,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 fileName.value = resolved.title
                 selectedVariant.value = resolved.defaultVariantIndex.coerceAtLeast(0)
                 selectedAudio.value = resolved.defaultAudioIndex
+                applyPendingSelection(resolved)
                 historyStore.record(target, resolved.title)
                 if (previewAfterResolve) {
                     previewAfterResolve = false
@@ -322,11 +349,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             parseError.value = "没有可预览的地址"
             return
         }
+        val selectedVariantUri = resolved.variants
+            .takeIf { it.isNotEmpty() }
+            ?.let { list -> list[selectedVariant.value.coerceIn(0, list.lastIndex)].uri }
+        val selectedAudioUri = selectedAudio.value?.let { idx -> resolved.audios.getOrNull(idx)?.uri }
         previewRequest.value = PreviewState(
             url = target,
             title = resolved.title,
             isDirectVideo = resolved.isDirectVideo,
+            variantUri = selectedVariantUri,
+            audioUri = selectedAudioUri,
         )
+    }
+
+    /** 应用预览页回传的清晰度 / 音轨选择；匹配不到时保持解析默认值 */
+    private fun applyPendingSelection(resolved: ResolvedSource) {
+        PreviewSelection.variantIndex(resolved.variants, pendingVariantUri)?.let { selectedVariant.value = it }
+        PreviewSelection.audioIndex(resolved.audios, pendingAudioUri)?.let { selectedAudio.value = it }
+        pendingVariantUri = null
+        pendingAudioUri = null
     }
 
     fun consumePreviewRequest() {
@@ -344,8 +385,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         hintTitle: String? = null,
         referrer: String? = null,
         autoPreview: Boolean = true,
+        variantUri: String? = null,
+        audioUri: String? = null,
     ) {
         setUrl(target)
+        pendingVariantUri = variantUri
+        pendingAudioUri = audioUri
         previewAfterResolve = autoPreview
         resolve(hintTitle, referrer)
     }

@@ -6,9 +6,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import androidx.core.content.FileProvider
+import com.makise.xixia.data.SharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -32,7 +32,8 @@ data class LatestRelease(
  */
 object UpdateChecker {
 
-    private val client = OkHttpClient.Builder()
+    /** 复用全局共享连接池，只覆盖检查更新与下载 APK 的超时 */
+    private val client = SharedHttpClient.client.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)

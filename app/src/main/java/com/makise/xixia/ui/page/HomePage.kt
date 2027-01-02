@@ -103,7 +103,15 @@ fun HomePage(
         // 先消费一次性请求，避免启动失败或重组时重复拉起预览页
         vm.consumePreviewRequest()
         runCatching {
-            PreviewActivity.start(context, pv.url, pv.title, pv.isLocalPlaylist, pv.isDirectVideo)
+            PreviewActivity.start(
+                context = context,
+                url = pv.url,
+                title = pv.title,
+                isLocal = pv.isLocalPlaylist,
+                isDirectVideo = pv.isDirectVideo,
+                variantUri = pv.variantUri,
+                audioUri = pv.audioUri,
+            )
         }.onFailure {
             com.makise.xixia.core.DiagnosticLog.error("preview", "start failed: ${it.message}")
         }

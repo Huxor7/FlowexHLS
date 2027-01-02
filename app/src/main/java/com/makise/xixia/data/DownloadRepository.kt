@@ -93,8 +93,11 @@ class DownloadRepository(context: Context) {
     private fun cleanupLegacyArtifacts(root: File) {
         if (!cleanedRoots.add(root.absolutePath)) return
         runCatching {
+            val busy = busyWorkNames()
             val intermediateExt = setOf("ts", "m4s", "part", "tmp", "key", "bin", "aac", "mp4part")
             root.listFiles()?.forEach { f ->
+                // 直链断点现在与成品同在输出目录：活跃任务的 .part 必须保留
+                if (f.isFile && isBusyPart(f.name, busy)) return@forEach
                 if (f.isDirectory) {
                     // 保留「不自动合并」模式下仍被同名 m3u8 引用的分片目录，其余均为失败/合并后的残留
                     if (!File(root, "${f.name}.m3u8").exists()) f.deleteRecursively()
@@ -482,16 +485,28 @@ class DownloadRepository(context: Context) {
         syncNotification()
     }
 
-    /** 任务名对应的临时工作目录或直链 .part 断点是否仍存在 */
+    /** 任务名对应的临时工作目录或直链 .part 断点是否仍存在（含旧版工作目录与新输出目录位置） */
     fun hasTemporaryFiles(task: DownloadTask): Boolean = runCatching {
         val name = DownloadEngine.sanitizeFileName(task.request?.title ?: task.title)
-        val root = File(workDir(), "download_work")
-        File(root, name).exists() || partFiles(root, name).isNotEmpty()
+        File(workRoot(), name).exists() || partFiles(name).isNotEmpty()
     }.getOrDefault(false)
+
+    private fun workRoot(): File = File(workDir(), "download_work")
+
+    private fun currentOutputDirOrNull(): File? = runCatching { resolveOutputDir(usePublicDir) }.getOrNull()
 
     private fun partFiles(root: File, name: String): List<File> = root.listFiles()
         ?.filter { it.isFile && it.name.startsWith("direct_$name.") && it.name.endsWith(".part") }
         .orEmpty()
+
+    /** 某个任务的全部直链断点：输出目录（新位置）+ 工作目录（旧版本位置，兼容迁移前任务） */
+    private fun partFiles(name: String): List<File> =
+        partFiles(workRoot(), name) + currentOutputDirOrNull()?.let { partFiles(it, name) }.orEmpty()
+
+    /** 判断是否为某个活跃任务的直链断点文件 */
+    private fun isBusyPart(fileName: String, busy: Set<String>): Boolean =
+        fileName.startsWith("direct_") && fileName.endsWith(".part") &&
+            busy.any { fileName.startsWith("direct_$it.") }
 
     /** 当前有活跃下载任务占用的工作目录名，清理时需跳过 */
     private fun busyWorkNames(): Set<String> = _tasks.value
@@ -503,11 +518,10 @@ class DownloadRepository(context: Context) {
     private fun cleanupStaleWork(request: DownloadRequest) {
         runCatching {
             val name = DownloadEngine.sanitizeFileName(request.title)
-            val root = File(workDir(), "download_work")
             val busy = busyWorkNames()
             if (name in busy) return@runCatching
-            File(root, name).takeIf { it.exists() }?.deleteRecursively()
-            partFiles(root, name).forEach { it.delete() }
+            File(workRoot(), name).takeIf { it.exists() }?.deleteRecursively()
+            partFiles(name).forEach { it.delete() }
         }
     }
 
@@ -516,9 +530,8 @@ class DownloadRepository(context: Context) {
         runCatching {
             val name = DownloadEngine.sanitizeFileName(task.request?.title ?: task.title)
             if (name in busyWorkNames()) return@runCatching
-            val root = File(workDir(), "download_work")
-            File(root, name).takeIf { it.exists() }?.deleteRecursively()
-            partFiles(root, name).forEach { it.delete() }
+            File(workRoot(), name).takeIf { it.exists() }?.deleteRecursively()
+            partFiles(name).forEach { it.delete() }
         }
     }
 
@@ -526,10 +539,10 @@ class DownloadRepository(context: Context) {
     fun clearDownloadCache(): Long {
         var freed = 0L
         val busy = busyWorkNames()
-        val workRoot = File(workDir(), "download_work")
+        val workRootDir = workRoot()
         runCatching {
             // 当前工作目录：仅清理非活跃任务的分片目录与 .part 断点
-            workRoot.listFiles()?.forEach { entry ->
+            workRootDir.listFiles()?.forEach { entry ->
                 val isBusy = if (entry.name.startsWith("direct_")) {
                     busy.any { entry.name.startsWith("direct_$it.") }
                 } else {
@@ -538,6 +551,14 @@ class DownloadRepository(context: Context) {
                 if (isBusy) return@forEach
                 freed += entry.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
                 entry.deleteRecursively()
+            }
+            // 输出目录中的直链断点（新位置）：只清理非活跃任务的 .part
+            currentOutputDirOrNull()?.listFiles()?.forEach { f ->
+                if (f.isFile && isBusyPart(f.name, busy)) return@forEach
+                if (f.isFile && f.name.startsWith("direct_") && f.name.endsWith(".part")) {
+                    freed += f.length()
+                    f.delete()
+                }
             }
             // 旧版遗留在工作根目录与 cacheDir/download 的条目
             listOf(workDir(), File(appContext.cacheDir, "download")).forEach { root ->

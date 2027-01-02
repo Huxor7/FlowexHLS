@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -98,10 +99,7 @@ class MainActivity : ComponentActivity() {
                 vm.openExternalUrl(data.toString(), hintTitle, referrer)
             data != null && (data.scheme.equals("content", true) || data.scheme.equals("file", true)) -> {
                 val mime = intent.type ?: runCatching { contentResolver.getType(data) }.getOrNull()
-                val isLocalMedia = mime != null &&
-                    (mime.startsWith("video/", true) || mime.startsWith("audio/", true)) &&
-                    !mime.contains("mpegurl", true)
-                if (isLocalMedia) {
+                if (isLocalMediaMime(mime)) {
                     // 本地视频 / 音频：直接进入预览播放，不当作 m3u8 文本导入
                     PreviewActivity.start(
                         context = this,
@@ -117,12 +115,39 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)?.isNotBlank() == true -> {
                 val downloadUrl = intent.getStringExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)!!
                 val fromPreview = intent.getBooleanExtra(PreviewActivity.EXTRA_FROM_PREVIEW, false)
+                val preferVariantUri = intent.getStringExtra(PreviewActivity.EXTRA_PREFER_VARIANT_URI)
+                val preferAudioUri = intent.getStringExtra(PreviewActivity.EXTRA_PREFER_AUDIO_URI)
                 // 立即消费一次性 extra，避免重建或返回时重复解析 / 重复拉起预览
                 intent.removeExtra(PreviewActivity.EXTRA_DOWNLOAD_URL)
                 intent.removeExtra(PreviewActivity.EXTRA_FROM_PREVIEW)
-                vm.openExternalUrl(downloadUrl, hintTitle, referrer, autoPreview = !fromPreview)
+                intent.removeExtra(PreviewActivity.EXTRA_PREFER_VARIANT_URI)
+                intent.removeExtra(PreviewActivity.EXTRA_PREFER_AUDIO_URI)
+                vm.openExternalUrl(
+                    downloadUrl,
+                    hintTitle,
+                    referrer,
+                    autoPreview = !fromPreview,
+                    variantUri = preferVariantUri,
+                    audioUri = preferAudioUri,
+                )
             }
             intent.action == Intent.ACTION_SEND -> {
+                val stream = sharedStream(intent)
+                if (stream != null) {
+                    val streamMime = intent.type
+                        ?: runCatching { contentResolver.getType(stream) }.getOrNull()
+                    if (isLocalMediaMime(streamMime)) {
+                        // 分享本地视频 / 音频（EXTRA_STREAM）：直接进入预览播放
+                        PreviewActivity.start(
+                            context = this,
+                            url = stream.toString(),
+                            title = localMediaTitle(stream),
+                            isLocal = true,
+                            isDirectVideo = true,
+                        )
+                        return
+                    }
+                }
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 val url = extractUrlFromText(text)
                 if (url != null) {
@@ -130,6 +155,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** 本地视频 / 音频 MIME 判断（排除 m3u8 播放列表文本类型） */
+    private fun isLocalMediaMime(mime: String?): Boolean =
+        mime != null &&
+            (mime.startsWith("video/", true) || mime.startsWith("audio/", true)) &&
+            !mime.contains("mpegurl", true)
+
+    /** 提取 ACTION_SEND 分享的本地媒体 Uri（EXTRA_STREAM 优先，其次 ClipData） */
+    private fun sharedStream(intent: Intent): Uri? {
+        val direct = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        if (direct != null) return direct
+        val clip = intent.clipData ?: return null
+        return if (clip.itemCount > 0) clip.getItemAt(0).uri else null
     }
 
     /** 本地视频 / 音频文件的显示名（去掉扩展名），作为预览页标题 */

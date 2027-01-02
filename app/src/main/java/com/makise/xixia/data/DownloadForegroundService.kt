@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -29,15 +30,11 @@ import kotlin.math.roundToInt
  */
 class DownloadForegroundService : Service() {
 
-    private var wakeLock: PowerManager.WakeLock? = null
-
     override fun onCreate() {
         super.onCreate()
         running = true
         createChannel(this)
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "XixiaM3U8:DownloadWakeLock")
-            .apply { acquire(2 * 60 * 60 * 1000L) }
+        acquireWakeLock(this)
         ServiceCompat.startForeground(
             this,
             SUMMARY_NOTIFICATION_ID,
@@ -62,8 +59,7 @@ class DownloadForegroundService : Service() {
 
     override fun onDestroy() {
         running = false
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        releaseWakeLock()
         super.onDestroy()
     }
 
@@ -76,9 +72,44 @@ class DownloadForegroundService : Service() {
         private const val ACTION_STOP = "com.makise.xixia.action.STOP"
         private const val EXTRA_TASK_ID = "task_id"
 
+        /** WakeLock 单次持有时长与自动续期间隔：长下载每 45 分钟续期，避免 2 小时后失去保活 */
+        private const val WAKE_LOCK_TIMEOUT_MS = 2 * 60 * 60 * 1000L
+        private const val WAKE_LOCK_RENEW_INTERVAL_MS = 45 * 60 * 1000L
+
         @Volatile
         private var running = false
+        @Volatile
+        private var wakeLock: PowerManager.WakeLock? = null
+        @Volatile
+        private var lastWakeLockAt = 0L
         private val taskNotificationIds = HashMap<String, Int>()
+
+        private fun acquireWakeLock(context: Context) {
+            runCatching {
+                val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    ?: return@runCatching
+                wakeLock?.let { old -> runCatching { if (old.isHeld) old.release() } }
+                val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "XixiaM3U8:DownloadWakeLock")
+                lock.setReferenceCounted(false)
+                lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+                wakeLock = lock
+                lastWakeLockAt = SystemClock.elapsedRealtime()
+            }
+        }
+
+        private fun releaseWakeLock() {
+            runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
+            wakeLock = null
+            lastWakeLockAt = 0L
+        }
+
+        /** 下载持续进行时定期续期 WakeLock；sync 会在进度回调节流下频繁调用，这里只在临近超时时重新获取 */
+        private fun renewWakeLockIfNeeded(context: Context) {
+            if (!running) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastWakeLockAt < WAKE_LOCK_RENEW_INTERVAL_MS) return
+            acquireWakeLock(context)
+        }
 
         fun start(context: Context) {
             if (running) return
@@ -112,6 +143,7 @@ class DownloadForegroundService : Service() {
                 return
             }
             start(context)
+            renewWakeLockIfNeeded(context)
             // Android 13+ 需要运行时通知权限；内联判断便于 Lint 确认权限守卫
             val canPostNotification = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(

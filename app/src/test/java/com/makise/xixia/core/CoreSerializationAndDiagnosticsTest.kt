@@ -14,9 +14,11 @@ import com.makise.xixia.data.DownloadRequestSerializer
 import com.makise.xixia.data.DownloadTask
 import com.makise.xixia.data.Progress
 import com.makise.xixia.data.ProgressMeasure
+import com.makise.xixia.data.SharedHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -190,6 +192,24 @@ class CoreSerializationAndDiagnosticsTest {
         val dispatcher = DownloadEngine.defaultClient().dispatcher
         assertTrue(dispatcher.maxRequests >= 64)
         assertTrue(dispatcher.maxRequestsPerHost >= 64)
+    }
+
+    @Test
+    fun allEnginesShareOneGlobalHttpClient() {
+        assertSame(SharedHttpClient.client, DownloadEngine.defaultClient())
+    }
+
+    @Test
+    fun clearDownloadCacheRemovesIdleDirectPartInOutputDir() {
+        val repo = DownloadRepository(RuntimeEnvironment.getApplication())
+        // 先触发输出目录首次清理，确保后续清理由 clearDownloadCache 完成
+        val outDir = repo.resolveOutputDir(false)
+        val part = File(outDir, "direct_idle_out.mp4.part").apply { writeBytes(ByteArray(700)) }
+
+        val freed = repo.clearDownloadCache()
+
+        assertTrue("应统计并释放输出目录断点字节，实际 $freed", freed >= 700)
+        assertFalse("输出目录中空闲任务的直链 .part 应被清理", part.exists())
     }
 
     @Test

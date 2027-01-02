@@ -10,12 +10,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -138,12 +140,18 @@ class PreviewActivity : ComponentActivity() {
         const val EXTRA_DOWNLOAD_URL = "preview_download_url"
         const val EXTRA_FROM_PREVIEW = "preview_from_preview"
 
+        /** 预览时选中的清晰度 / 音轨地址，返回下载时原样回传以自动恢复选择 */
+        const val EXTRA_PREFER_VARIANT_URI = "preview_prefer_variant_uri"
+        const val EXTRA_PREFER_AUDIO_URI = "preview_prefer_audio_uri"
+
         fun start(
             context: Context,
             url: String,
             title: String,
             isLocal: Boolean = false,
             isDirectVideo: Boolean = false,
+            variantUri: String? = null,
+            audioUri: String? = null,
         ) {
             context.startActivity(
                 Intent(context, PreviewActivity::class.java).apply {
@@ -151,6 +159,8 @@ class PreviewActivity : ComponentActivity() {
                     putExtra(EXTRA_TITLE, title)
                     putExtra(EXTRA_LOCAL, isLocal)
                     putExtra(EXTRA_DIRECT, isDirectVideo)
+                    putExtra(EXTRA_PREFER_VARIANT_URI, variantUri)
+                    putExtra(EXTRA_PREFER_AUDIO_URI, audioUri)
                 },
             )
         }
@@ -178,6 +188,8 @@ class PreviewActivity : ComponentActivity() {
         val isLocal = intent.getBooleanExtra(EXTRA_LOCAL, false)
         val isDirect = intent.getBooleanExtra(EXTRA_DIRECT, false) ||
             DirectMediaDetector.looksLikeDirectMediaUrl(url)
+        val preferVariantUri = intent.getStringExtra(EXTRA_PREFER_VARIANT_URI)
+        val preferAudioUri = intent.getStringExtra(EXTRA_PREFER_AUDIO_URI)
         val app = application as App
         var playError: String? = null
         val createdPlayer = runCatching {
@@ -228,6 +240,9 @@ class PreviewActivity : ComponentActivity() {
                                 putExtra(EXTRA_FROM_PREVIEW, true)
                                 // 回传预览页已确定的标题，避免首页重新解析后用页面标题覆盖用户改过的文件名
                                 putExtra(Intent.EXTRA_TITLE, title)
+                                // 回传预览时选中的清晰度 / 音轨，重新解析后自动恢复选择
+                                putExtra(EXTRA_PREFER_VARIANT_URI, preferVariantUri)
+                                putExtra(EXTRA_PREFER_AUDIO_URI, preferAudioUri)
                                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                             },
                         )
@@ -246,6 +261,8 @@ class PreviewActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PreviewPlaybackService.stop(this)
+        // 提前写入 PiP 参数（含自动进入与源区域），用户按 Home 时系统可用更好的过渡动画
+        runCatching { setPictureInPictureParams(buildPipParams()) }
     }
 
     override fun onStop() {
@@ -275,12 +292,41 @@ class PreviewActivity : ComponentActivity() {
 
     private fun enterPip() {
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                enterPictureInPictureMode(PictureInPictureParams.Builder().setAutoEnterEnabled(true).build())
-            } else {
-                enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+            val params = buildPipParams()
+            runCatching { setPictureInPictureParams(params) }
+            enterPictureInPictureMode(params)
+        }
+    }
+
+    /**
+     * 构建 PiP 参数：带上视频画面当前屏幕区域（sourceRectHint），
+     * 让系统在进入 / 退出画中画时从画面位置平滑缩放；Android 12+ 同时启用自动进入。
+     */
+    private fun buildPipParams(): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+        videoSourceRect()?.let { builder.setSourceRectHint(it) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun videoSourceRect(): Rect? {
+        val root = window?.decorView ?: return null
+        val playerView = findPlayerView(root) ?: return null
+        if (playerView.width <= 0 || playerView.height <= 0) return null
+        val rect = Rect()
+        return if (playerView.getGlobalVisibleRect(rect)) rect else null
+    }
+
+    private fun findPlayerView(view: View): PlayerView? {
+        if (view is PlayerView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findPlayerView(view.getChildAt(i))?.let { return it }
             }
         }
+        return null
     }
 
     private fun applyBrightness(value: Float) {
@@ -421,9 +467,10 @@ private fun PreviewScreen(
         estimatedBytes = withContext(Dispatchers.IO) {
             if (isDirect) {
                 runCatching {
-                    val client = DownloadEngine.defaultClient()
                     val engine = DownloadEngine()
-                    val probe = DirectMediaDetector.probe(client, url) { engine.requestBuilder(it) }
+                    val probe = DirectMediaDetector.probe(DownloadEngine.defaultClient(), url) {
+                        engine.requestBuilder(it)
+                    }
                     probe.contentLength.coerceAtLeast(0L)
                 }.getOrDefault(0L)
             } else {

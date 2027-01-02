@@ -161,6 +161,24 @@ class DownloadMergeFlowTest {
                 ex.close()
             }
         }
+        // 慢响应媒体列表：用于验证共享 Dispatcher 时不同引擎的取消互不影响
+        server.createContext("/slow/playlist.m3u8") { ex ->
+            try {
+                Thread.sleep(2500)
+                ex.respond(
+                    """
+                    #EXTM3U
+                    #EXT-X-VERSION:3
+                    #EXT-X-TARGETDURATION:5
+                    #EXTINF:5.0,
+                    seg0.ts
+                    #EXT-X-ENDLIST
+                    """.trimIndent()
+                )
+            } catch (_: InterruptedException) {
+                ex.close()
+            }
+        }
         // 主列表的视频子列表 404：用于验证「仅音频 + 独立音轨」不会请求视频流
         videoPlaylistHits.set(0)
         server.createContext("/audioonly/master.m3u8") { ex ->
@@ -321,6 +339,29 @@ class DownloadMergeFlowTest {
         assertTrue("取消应立即生效，实际等待 ${elapsed}ms", elapsed < 1500)
         assertTrue("应识别为取消而非普通失败", result.exceptionOrNull() is CancellationException)
         base.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun cancelAllOnlyAffectsOwnEngineRequests() = runBlocking {
+        val url = "http://127.0.0.1:$port/slow/playlist.m3u8"
+        val engineA = DownloadEngine()
+        val engineB = DownloadEngine()
+        val jobA = async(Dispatchers.IO) { runCatching { engineA.resolve(url, "A") } }
+        val jobB = async(Dispatchers.IO) { runCatching { engineB.resolve(url, "B") } }
+        delay(500)
+        val cancelAt = System.currentTimeMillis()
+        engineA.cancelAll()
+        val resultA = withTimeout(3000) { jobA.await() }
+        val elapsed = System.currentTimeMillis() - cancelAt
+        val resultB = withTimeout(8000) { jobB.await() }
+
+        assertTrue("引擎 A 的请求应被取消", resultA.isFailure)
+        assertTrue("取消应立即生效，实际等待 ${elapsed}ms", elapsed < 1500)
+        assertTrue(
+            "引擎 B 的请求不应被共享 Dispatcher 的取消误伤：${resultB.exceptionOrNull()}",
+            resultB.isSuccess,
+        )
         Unit
     }
 

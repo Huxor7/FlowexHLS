@@ -2,9 +2,11 @@ package com.makise.xixia.data
 
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.URI
 import javax.crypto.Cipher
+import javax.crypto.CipherInputStream
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -52,8 +54,7 @@ object HlsSegmentAssembler {
                         throw RemuxException("AES-128 密钥文件无效，无法解密分片")
                     }
                     val iv = parseIv(key.iv) ?: sequenceIv(media.mediaSequence.toLong() + index)
-                    val plain = decrypt(file.readBytes(), keyBytes, iv)
-                    out.write(plain)
+                    decryptTo(file, keyBytes, iv, out)
                 } else {
                     file.inputStream().use { it.copyTo(out) }
                 }
@@ -62,11 +63,18 @@ object HlsSegmentAssembler {
         if (!output.exists() || output.length() == 0L) throw RemuxException("拼接分片失败，未生成有效媒体数据")
     }
 
-    private fun decrypt(data: ByteArray, key: ByteArray, iv: ByteArray): ByteArray {
+    /** 流式解密：CipherInputStream 边读边写，避免超大分片整块读入内存导致 OOM */
+    private fun decryptTo(inputFile: File, key: ByteArray, iv: ByteArray, out: BufferedOutputStream) {
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
-        return try {
-            cipher.doFinal(data)
+        try {
+            FileInputStream(inputFile).use { fileIn ->
+                CipherInputStream(fileIn, cipher).use { plain ->
+                    plain.copyTo(out, 128 * 1024)
+                }
+            }
+        } catch (e: RemuxException) {
+            throw e
         } catch (e: Exception) {
             throw RemuxException("AES-128 解密失败：密钥或 IV 与分片不匹配", e)
         }

@@ -6,7 +6,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
-import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -79,8 +78,12 @@ data class DownloadRequest(
     val taskId: String = "",
 )
 
-/** OkHttp 请求上的任务标记，用于按任务取消正在进行的网络请求 */
-internal data class DownloadTaskTag(val taskId: String)
+/**
+ * OkHttp 请求上的任务标记：
+ * - ownerId 标识发起请求的 DownloadEngine 实例（共享 Dispatcher 下 cancelAll 只取消本实例请求）；
+ * - taskId 用于按下载任务精确取消（解析请求为 null）。
+ */
+internal data class DownloadTaskTag(val ownerId: String, val taskId: String? = null)
 
 /** 进度计数单位：分片数或字节数（直接视频文件下载按字节计） */
 enum class ProgressMeasure { SEGMENTS, BYTES }
@@ -112,6 +115,9 @@ class DownloadEngine(
     private val client: OkHttpClient = defaultClient(),
 ) {
 
+    /** 当前引擎实例标识：共享 Dispatcher 时用于隔离各个引擎的「取消全部」范围 */
+    private val ownerId: String = java.util.UUID.randomUUID().toString()
+
     private data class Fetched(
         val text: String,
         val finalUrl: String,
@@ -134,22 +140,14 @@ class DownloadEngine(
         /** 每一层最多尝试的候选地址数，避免网页里塞满链接时反复请求 */
         const val MAX_CANDIDATES_PER_DEPTH = 4
 
+        /** 判断直播时最多检查的清晰度子列表数量（覆盖多 variant，避免只看首个而误判） */
+        const val MAX_LIVE_CHECK_VARIANTS = 4
+
         const val BROWSER_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            // OkHttp 默认单域名仅 5 个并发请求，会压制 64 线程分片下载；显式放开到 128
-            .dispatcher(Dispatcher().apply {
-                maxRequests = 128
-                maxRequestsPerHost = 128
-            })
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .retryOnConnectionFailure(true)
-            .build()
+        /** 共享全局 OkHttpClient（统一线程池与连接池，128 并发） */
+        fun defaultClient(): OkHttpClient = SharedHttpClient.client
 
         fun sanitizeFileName(raw: String): String {
             val cleaned = raw.trim()
@@ -163,15 +161,21 @@ class DownloadEngine(
     /** 已请求取消的任务 ID，用于让失败重试与异常映射识别为取消而非网络错误 */
     private val cancelledTaskIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** 取消当前引擎发出的全部网络请求（用于「取消解析」或「全部取消」立即中断卡住的连接） */
+    /**
+     * 取消当前引擎实例发出的全部网络请求（用于「取消解析」或「全部取消」立即中断卡住的连接）。
+     * 所有引擎共享同一个全局 Dispatcher 时，只取消请求 Tag 中 ownerId 属于本实例的连接，
+     * 避免取消解析时误伤正在后台下载的任务。
+     */
     fun cancelAll() {
         runCatching {
             val dispatcher = client.dispatcher
-            // 记录被取消任务的 ID，避免已取消任务的重试逻辑重新发起请求
             (dispatcher.runningCalls() + dispatcher.queuedCalls()).forEach { call ->
-                call.request().tag(DownloadTaskTag::class.java)?.let { cancelledTaskIds.add(it.taskId) }
+                val tag = call.request().tag(DownloadTaskTag::class.java) ?: return@forEach
+                if (tag.ownerId != ownerId) return@forEach
+                // 记录被取消任务的 ID，避免已取消任务的重试逻辑重新发起请求
+                tag.taskId?.let { cancelledTaskIds.add(it) }
+                call.cancel()
             }
-            dispatcher.cancelAll()
         }
     }
 
@@ -303,22 +307,35 @@ class DownloadEngine(
         directMediaExt = probe.extension ?: "mp4",
     )
 
-    /** 判断播放列表是否直播 / 未结束（缺少 #EXT-X-ENDLIST），Master 列表检查其首个媒体子列表 */
+    /**
+     * 判断播放列表是否直播 / 未结束（缺少 #EXT-X-ENDLIST）。
+     * Master 列表并发检查前 [MAX_LIVE_CHECK_VARIANTS] 个清晰度子列表：
+     * 任意一个未结束即视为直播，全部已结束或请求失败则不是，避免多清晰度混合时只看首个而误判。
+     */
     private suspend fun detectLive(playlist: Playlist, depth: Int = 0): Boolean {
         if (depth >= MAX_RESOLVE_DEPTH) return false
         if (playlist is Playlist.Media) return !playlist.isEndList
-        val first = (playlist as? Playlist.Master)?.variants?.firstOrNull() ?: return false
-        return try {
-            val fetched = fetchText(first.uri)
-            when (val nested = M3U8Parser.parse(fetched.text, fetched.finalUrl)) {
-                is Playlist.Media -> !nested.isEndList
-                is Playlist.Master -> detectLive(nested, depth + 1)
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
+        val variants = (playlist as? Playlist.Master)?.variants.orEmpty()
+            .take(MAX_LIVE_CHECK_VARIANTS)
+        if (variants.isEmpty()) return false
+        val results = coroutineScope {
+            variants.map { variant ->
+                async {
+                    try {
+                        val fetched = fetchText(variant.uri)
+                        when (val nested = M3U8Parser.parse(fetched.text, fetched.finalUrl)) {
+                            is Playlist.Media -> !nested.isEndList
+                            is Playlist.Master -> detectLive(nested, depth + 1)
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+            }.awaitAll()
         }
+        return results.any { it }
     }
 
     /** 读取来源页面的 `<title>`，失败时静默忽略 */
@@ -675,8 +692,8 @@ class DownloadEngine(
 
     /**
      * 直接视频文件下载：单条流式写入 + Range 断点续传 + 实时字节进度/速度。
-     * 断点文件放在 tempDir（应用私有 filesDir），避免被输出目录清理误删；
-     * 失败或取消时保留 .part，任务卡片「继续下载」可从断点恢复。
+     * 断点文件与成品放在同一输出目录，完成后 rename 不再跨分区复制；
+     * 失败或取消时保留 .part（清理缓存 / 删除任务会跳过活跃任务并正确回收），任务卡片「继续下载」可从断点恢复。
      */
     private suspend fun downloadDirectFile(
         request: DownloadRequest,
@@ -686,10 +703,11 @@ class DownloadEngine(
         val ext = request.directMediaExt.lowercase()
             .takeIf { it in DirectMediaDetector.MEDIA_EXTENSIONS } ?: "mp4"
         request.outputDir.mkdirs()
-        val partDir = request.tempDir ?: request.outputDir
-        partDir.mkdirs()
         val target = File(request.outputDir, "$safeName.$ext")
-        val part = File(partDir, "direct_${safeName}.$ext.part")
+        val part = File(request.outputDir, "direct_${safeName}.$ext.part")
+        val legacyPart = request.tempDir
+            ?.takeIf { it.absolutePath != request.outputDir.absolutePath }
+            ?.let { File(it, part.name) }
         val liveTag = if (request.liveStream) " · 直播片段" else ""
         val taskId = request.taskId.takeIf { it.isNotBlank() }
 
@@ -699,6 +717,8 @@ class DownloadEngine(
             if (!probe.isDirectMedia) {
                 throw IOException("地址已不是可下载的视频文件（可能已失效或需要登录），请重新解析")
             }
+            // 兼容旧版本保存在工作目录的断点：迁移到输出目录后继续续传
+            migrateLegacyPart(legacyPart, part)
             val allowResume = probe.acceptRanges
             var start = if (allowResume && part.exists()) part.length() else 0L
             val probeTotal = probe.contentLength
@@ -826,6 +846,21 @@ class DownloadEngine(
                 )
             )
             throw e
+        }
+    }
+
+    /** 把旧版本保存在 tempDir 的直链断点迁移到输出目录（同分区）；两处都有断点时保留输出目录的 */
+    private fun migrateLegacyPart(legacy: File?, target: File) {
+        if (legacy == null || legacy.absolutePath == target.absolutePath) return
+        if (!legacy.isFile || legacy.length() <= 0L) return
+        runCatching {
+            target.parentFile?.mkdirs()
+            if (target.exists()) {
+                legacy.delete()
+            } else if (!legacy.renameTo(target)) {
+                legacy.copyTo(target, overwrite = true)
+                legacy.delete()
+            }
         }
     }
 
@@ -1032,9 +1067,10 @@ class DownloadEngine(
             .header("User-Agent", BROWSER_UA)
             .header("Accept", "*/*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-        if (!taskId.isNullOrBlank()) {
-            builder.tag(DownloadTaskTag::class.java, DownloadTaskTag(taskId))
-        }
+        builder.tag(
+            DownloadTaskTag::class.java,
+            DownloadTaskTag(ownerId, taskId?.takeIf { it.isNotBlank() }),
+        )
         com.makise.xixia.core.ActiveRequestHeaders.apply(builder, baseUrl)
         return builder
     }

@@ -12,10 +12,15 @@ import java.util.concurrent.TimeUnit
  */
 object PreviewSizeEstimator {
 
-    fun estimate(playlistUrl: String, bandwidthBps: Long = 0L): Long? = runCatching {
-        val client = DownloadEngine.defaultClient().newBuilder()
+    /** 复用全局共享连接池与线程池，仅覆盖估算使用的超时 */
+    private val estimateClient: okhttp3.OkHttpClient by lazy {
+        SharedHttpClient.client.newBuilder()
             .callTimeout(12, TimeUnit.SECONDS)
             .build()
+    }
+
+    fun estimate(playlistUrl: String, bandwidthBps: Long = 0L): Long? = runCatching {
+        val client = estimateClient
         var currentUrl = playlistUrl
         repeat(3) {
             val text = fetchText(client, currentUrl) ?: return null

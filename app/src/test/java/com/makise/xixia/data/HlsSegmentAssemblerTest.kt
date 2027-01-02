@@ -127,4 +127,36 @@ class HlsSegmentAssemblerTest {
         HlsSegmentAssembler.assemble(media, dir, out)
         assertArrayEquals(plain, out.readBytes())
     }
+
+    @Test
+    fun assembleReportsRemuxExceptionWhenAesSegmentCorrupted() {
+        val dir = temp.newFolder("aes_bad")
+        val key = ByteArray(16) { (0x55 + it).toByte() }
+        File(dir, "key_0.bin").writeBytes(key)
+        val ivHex = "0x00000000000000000000000000000001"
+        // 固定内容不是该密钥 / IV 下的合法 AES-CBC/PKCS5 密文
+        File(dir, "seg_0000.ts").writeBytes(ByteArray(64) { 0x7F })
+
+        val media = Playlist.Media(
+            targetDuration = 2f,
+            segments = listOf(
+                Segment(
+                    uri = "https://example.com/seg0.ts",
+                    duration = 2f,
+                    key = KeyInfo(method = "AES-128", uri = "https://example.com/k.bin", iv = ivHex),
+                ),
+            ),
+            initMap = null,
+            key = null,
+            isEndList = true,
+        )
+        val out = File(temp.root, "bad_out.ts")
+        var failed = false
+        try {
+            HlsSegmentAssembler.assemble(media, dir, out)
+        } catch (e: RemuxException) {
+            failed = true
+        }
+        assertTrue("损坏的 AES-128 分片应抛出 RemuxException", failed)
+    }
 }

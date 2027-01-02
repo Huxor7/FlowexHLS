@@ -73,6 +73,7 @@ private fun formatSpeed(bytesPerSec: Long): String =
 fun TasksPage(vm: MainViewModel) {
     val tasks by vm.tasks.collectAsState()
     val cancellingAll by vm.cancellingAll.collectAsState()
+    val outputDirPath by vm.outputDirPath.collectAsState()
     val context = LocalContext.current
     val colors = LocalXixiaColors.current
     val design = LocalUiDesign.current
@@ -169,7 +170,7 @@ fun TasksPage(vm: MainViewModel) {
                 )
                 Spacer(Modifier.height(Dimens.Space4))
                 Text(
-                    "输出目录：${vm.currentOutputDir().absolutePath}",
+                    "输出目录：$outputDirPath",
                     fontSize = 11.sp,
                     color = colors.onCardSecondary,
                 )

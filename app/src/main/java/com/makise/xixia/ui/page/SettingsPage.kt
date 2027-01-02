@@ -97,6 +97,7 @@ fun SettingsPage(
     onOpenAbout: () -> Unit = {},
 ) {
     val s by vm.settings.collectAsState()
+    val outputDirPath by vm.outputDirPath.collectAsState()
     val colors = LocalXixiaColors.current
     val context = LocalContext.current
 
@@ -467,7 +468,7 @@ fun SettingsPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "当前输出：${vm.currentOutputDir().absolutePath}",
+                        text = "当前输出：$outputDirPath",
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
                         color = colors.onCardSecondary,
